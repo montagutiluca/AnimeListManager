@@ -240,6 +240,8 @@ Ogni giorno l'app copia la lista in `dati/backup` e tiene le ultime 14 copie. Pe
 
 Accanto agli anime c'è la sezione **Altri video**: film, telefilm, cartoni, spettacoli, documentari e video amatoriali. Stato, voto, note, amici e lettore funzionano come per gli anime. Questi titoli non vanno mai su AniList e hanno statistiche separate.
 
+![La sezione Altri video](screenshots/altri-lista.webp)
+
 **Cartelle.** L'app può leggere altre cartelle, oltre a quella degli anime, senza mai modificarle. Si indicano con `ALM_ALTRI`: nel file `nas/compose.yml`, insieme ai volumi, se l'app è sul NAS; in `.env` se è sul PC. Se usi l'aiutante, riavvialo dopo l'aggiornamento.
 
 **Aggiungere ciò che hai già.**
@@ -250,9 +252,15 @@ Accanto agli anime c'è la sezione **Altri video**: film, telefilm, cartoni, spe
 4. In **Senza dati** cerca tu, oppure aggiungi con il nome del file.
 5. Gli anime trovati in queste cartelle vanno tra gli anime. **Più tardi** e **Ignora** mettono da parte gli altri.
 
+![Conferma degli abbinamenti](screenshots/altri-abbina.webp)
+
 I titoli aggiunti partono da **Da guardare**. Per segnare quelli già visti: **Seleziona**, scegli i titoli, poi **Completati** e **Applica**. Si può annullare.
 
+![Selezione di più titoli](screenshots/altri-selezione.webp)
+
 **Serie.** Una scheda contiene tutte le stagioni, con gli episodi numerati 1x01, 1x02. Il **!** rosso segnala gli episodi mancanti. I nuovi episodi nella stessa cartella si collegano da soli.
+
+![Stagioni ed episodi di una serie](screenshots/altri-scheda.webp)
 
 **Versioni.** Se di un film hai più file, stanno nella stessa scheda: scegli tu quale guardare.
 
@@ -261,3 +269,7 @@ I titoli aggiunti partono da **Da guardare**. Per segnare quelli già visti: **S
 **Video personali.** I video nella cartella `Amatoriali`, e nelle cartelle indicate con `ALM_PRIVATE`, compaiono con il nome del file e non vengono mai cercati su internet.
 
 **Formati.** Le immagini disco (ISO) risultano presenti, ma non si aprono dall'app. Gli AVI si aprono solo in VLC.
+
+**Sul telefono** la sezione è uguale; il quadratino con la spunta avvia la selezione.
+
+<img src="screenshots/telefono-altri.webp" alt="Altri video sul telefono" width="250">

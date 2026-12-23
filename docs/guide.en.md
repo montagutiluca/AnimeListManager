@@ -263,6 +263,8 @@ Every day the app copies the list to `dati/backup` and keeps the last 14 copies.
 
 Next to the anime there is the **Altri video** (other videos) section: films, TV series, cartoons, shows, documentaries and home videos. State, rating, notes, friends and player work as for anime. These titles never go to AniList and have separate statistics.
 
+![The other videos section](screenshots/altri-lista.webp)
+
 **Folders.** Besides the anime folder, the app can read other folders without ever changing them. List them in `ALM_ALTRI`: in `nas/compose.yml`, together with the volumes, if the app runs on a NAS; in `.env` if it runs on the PC. After changing the compose file, recreate the application in Container Station: a restart is not enough. If you use the helper, restart it after updating.
 
 **Adding what you already have.**
@@ -273,9 +275,15 @@ Next to the anime there is the **Altri video** (other videos) section: films, TV
 4. In **Senza dati** (no data) search yourself, or add the title using the file name.
 5. Anime found in these folders go to the anime list. **Più tardi** (later) and **Ignora** (ignore) set the others aside.
 
+![Confirming the matches](screenshots/altri-abbina.webp)
+
 New titles start as **Da guardare** (to watch). To mark the ones you have already seen: **Seleziona** (select), pick the titles, then **Completati** (completed) and **Applica** (apply). You can undo it.
 
+![Selecting several titles](screenshots/altri-selezione.webp)
+
 **Series.** One card holds all the seasons, with episodes numbered 1x01, 1x02. The red **!** shows missing episodes. New episodes in the same folder are linked automatically.
+
+![Seasons and episodes of a series](screenshots/altri-scheda.webp)
 
 **Versions.** If you have several files of a film, they stay on the same card: you choose which one to watch.
 
@@ -284,3 +292,7 @@ New titles start as **Da guardare** (to watch). To mark the ones you have alread
 **Home videos.** Videos in the `Amatoriali` folder, and in the folders listed in `ALM_PRIVATE`, appear with their file name and are never looked up online.
 
 **Formats.** Disc images (ISO) count as present but do not open from the app. AVI files open only in VLC.
+
+**On the phone** the section is the same; the small ticked square starts the selection.
+
+<img src="screenshots/telefono-altri.webp" alt="Other videos on a phone" width="250">
