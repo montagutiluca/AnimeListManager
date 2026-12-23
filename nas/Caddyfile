@@ -1,0 +1,24 @@
+# HTTPS per l'accesso da fuori casa. Il dominio di esempio viene sostituito da "npm run nas" con quello scritto in .env. Il certificato si ottiene e si rinnova da solo.
+{
+	admin off
+	persist_config off
+	http_port 8081
+	https_port 8443
+	# Il rimando automatico andrebbe alla porta 443: quello giusto è qui sotto.
+	auto_https disable_redirects
+}
+
+# Porta 80 di casa: serve al certificato; il resto va all'indirizzo sicuro.
+http://esempio.ddns.net {
+	redir https://esempio.ddns.net:4777{uri} 308
+}
+
+https://esempio.ddns.net {
+	tls {
+		issuer acme {
+			disable_tlsalpn_challenge
+		}
+	}
+	encode gzip
+	reverse_proxy app:4777
+}

@@ -1,0 +1,110 @@
+import './ambiente.ts'
+import { spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { readdir, rename } from 'node:fs/promises'
+import { basename, join } from 'node:path'
+import { ErroreDati } from './errori.ts'
+import { cestina, cestinoDiWindows, concludi, copia, elimina, type Cestino, type Copia } from './trasferimento.ts'
+import { preparaVlc, seguiVlc, type Segnala, type Segui } from './vlc.ts'
+
+export type Luogo = 'locale' | 'archivio'
+export type Radici = Record<Luogo, string>
+
+/** Cartelle come le vede il PC. */
+export const RADICI_PC: Radici = { locale: process.env.ALM_PC_LOCALE ?? 'D:\\Video', archivio: process.env.ALM_PC_ARCHIVIO ?? '\\\\NAS\\Anime' }
+
+/** Tutto ciò che l'app fa con i file. I percorsi sono relativi alla cartella principale del luogo. */
+export interface Disco {
+  /** Cartelle principali viste dal PC: per mostrarle e per i limiti di lunghezza di Windows. */
+  percorsi: Radici
+  /** Percorso intero, se questo programma può leggere il file da sé; null se sta su un altro computer. */
+  diretto(l: Luogo, percorso: string): string | null
+  leggi(l: Luogo): Promise<string[]>
+  cartella(l: Luogo, percorso: string): Promise<string[]>
+  sposta(l: Luogo, da: string, a: string): Promise<void>
+  /** Con `segui` legge la posizione del video. Risponde se lo sta davvero facendo. */
+  apri(l: Luogo, percorso: string, come: 'video' | 'cartella', segui?: Segui): Promise<boolean>
+  /** Copia verso l'altro luogo, con un nome provvisorio che `concludi` controlla e rende definitivo. */
+  copia(l: Luogo, da: string, verso: Luogo, a: string): Promise<Copia>
+  concludi(l: Luogo, a: string, impronta: string): Promise<void>
+  /** Cestino di Windows: solo per i file del PC. */
+  cestina(percorso: string, c: Pick<Copia, 'byte' | 'modificato'>): Promise<void>
+  /** Toglie dal NAS una copia già riportata sul PC. */
+  elimina(percorso: string, impronta: string): Promise<void>
+}
+
+export type Avvia = (programma: string, argomenti: string[]) => void
+const avviaDavvero: Avvia = (programma, argomenti) => {
+  spawn(programma, argomenti, { detached: true, stdio: 'ignore', windowsVerbatimArguments: programma === 'explorer.exe' })
+    .on('error', (e) => console.error(`${programma}:`, e.message)).unref()
+}
+
+const VLC = [process.env.ALM_VLC, 'C:\\Program Files\\VideoLAN\\VLC\\vlc.exe', 'C:\\Program Files (x86)\\VideoLAN\\VLC\\vlc.exe']
+
+async function elenca(radice: string): Promise<string[]> {
+  const file: string[] = []
+  let livello = ['']
+  while (livello.length) {
+    const prossimo: string[] = []
+    // A blocchi, per non aprire centinaia di richieste insieme verso il NAS.
+    for (let i = 0; i < livello.length; i += 16) {
+      await Promise.all(livello.slice(i, i + 16).map(async (c) => {
+        for (const v of await readdir(join(radice, c), { withFileTypes: true })) {
+          if (/^[@$.]/.test(v.name)) continue
+          if (v.isDirectory()) prossimo.push(join(c, v.name))
+          else if (v.isFile()) file.push(join(c, v.name))
+        }
+      }))
+    }
+    livello = prossimo
+  }
+  return file.sort()
+}
+
+/** File raggiungibili da questo computer. */
+export function discoDiretto(radici: Radici, avvia: Avvia = avviaDavvero, segnala?: Segnala, cestino: Cestino = cestinoDiWindows): Disco {
+  const pronto = (l: Luogo) => { if (!existsSync(radici[l])) throw new ErroreDati(`${radici[l]} non è raggiungibile`, 503) }
+  const presente = (l: Luogo, p: string) => {
+    if (existsSync(join(radici[l], p))) return
+    throw new ErroreDati(existsSync(radici[l]) ? `Il file "${basename(p)}" non c'è più, oppure ha cambiato nome: rileggi le cartelle` : `${radici[l]} non è raggiungibile`, 404)
+  }
+  return {
+    percorsi: radici,
+    diretto: (l, p) => join(radici[l], p),
+    leggi: (l) => elenca(radici[l]),
+    cartella: (l, p) => readdir(join(radici[l], p)).catch(() => []),
+    async sposta(l, da, a) {
+      presente(l, da)
+      // Su Windows rename() sostituirebbe in silenzio un file esistente.
+      if (da.toLowerCase() !== a.toLowerCase() && existsSync(join(radici[l], a))) throw new ErroreDati(`Esiste già un file chiamato "${basename(a)}"`, 409)
+      await rename(join(radici[l], da), join(radici[l], a))
+    },
+    async apri(l, p, come, segui) {
+      presente(l, p)
+      const intero = join(radici[l], p)
+      if (come === 'cartella') {
+        avvia('explorer.exe', [`/select,"${intero}"`])
+        return false
+      }
+      const vlc = VLC.find((p) => p && existsSync(p))
+      if (!vlc) throw new ErroreDati('VLC non trovato. Indica dove si trova con la variabile ALM_VLC', 500)
+      if (!segui || !segnala) {
+        avvia(vlc, [intero])
+        return false
+      }
+      const { porta, parola, argomenti } = await preparaVlc(intero, segui.inizio)
+      avvia(vlc, argomenti)
+      void seguiVlc({ porta, parola, nome: basename(p), segui, segnala })
+      return true
+    },
+    async copia(l, da, verso, a) {
+      pronto(l)
+      pronto(verso)
+      presente(l, da)
+      return copia(join(radici[l], da), join(radici[verso], a), l === 'locale')
+    },
+    async concludi(l, a, impronta) { pronto(l); await concludi(join(radici[l], a), impronta) },
+    async cestina(p, c) { pronto('locale'); await cestina(join(radici.locale, p), c, cestino) },
+    async elimina(p, impronta) { pronto('archivio'); await elimina(join(radici.archivio, p), impronta) },
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "id": "/",
+  "name": "Anime List Manager",
+  "short_name": "Anime List",
+  "description": "La tua lista di anime",
+  "lang": "it",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0b211b",
+  "theme_color": "#12372f",
+  "icons": [
+    { "src": "/icona-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icona-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icona-piena-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [{ "name": "Novità", "url": "/?apri=novita", "icons": [{ "src": "/icona-192.png", "sizes": "192x192" }] }]
+}

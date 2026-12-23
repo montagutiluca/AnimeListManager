@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Anime List Manager</title>
+    <meta name="theme-color" content="#12372f" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <link rel="manifest" href="/app.webmanifest" />
+    <link rel="apple-touch-icon" href="/icona-piena-512.png" />
+    <link rel="icon" type="image/svg+xml" href="/icona.svg" />
+    <script>
+      // Prima del disegno della pagina, per evitare il lampo del tema sbagliato.
+      document.documentElement.dataset.tema = localStorage.getItem('tema') ?? 'automatico'
+    </script>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="./main.tsx"></script>
+  </body>
+</html>

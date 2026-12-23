@@ -1,0 +1,16 @@
+services:
+  prova:
+    image: node:26-slim
+    command:
+      - node
+      - -e
+      - |
+        const { DatabaseSync } = require('node:sqlite')
+        const db = new DatabaseSync('/tmp/prova.db')
+        db.exec('PRAGMA journal_mode = WAL; CREATE TABLE t (x)')
+        const ins = db.prepare('INSERT INTO t VALUES (?)')
+        db.exec('BEGIN'); for (let i = 0; i < 100000; i++) ins.run('riga ' + i); db.exec('COMMIT')
+        let pagina = '?'
+        try { pagina = require('node:child_process').execSync('getconf PAGESIZE').toString().trim() } catch {}
+        console.log('PROCESSORE', process.arch, 'NODE', process.version, 'PAGINA', pagina, 'RIGHE', db.prepare('SELECT count(*) n FROM t').get().n)
+        fetch('https://graphql.anilist.co').then((r) => console.log('INTERNET OK', r.status), (e) => console.log('INTERNET NO', e.message)).finally(() => console.log('PROVA FINITA'))

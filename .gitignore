@@ -1,0 +1,13 @@
+node_modules/
+dist/
+# Dati personali: lista, password, gettoni, indirizzi di casa.
+dati/
+.env
+*.db
+*.db-shm
+*.db-wal
+*.log
+*.mio.yml
+*.privato.md
+mockup/
+.claude/

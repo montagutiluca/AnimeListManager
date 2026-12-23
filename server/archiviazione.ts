@@ -1,0 +1,379 @@
+import { basename, dirname, extname, join, sep } from 'node:path'
+import { transazione, type DB } from './db.ts'
+import { chiaveGruppo, fileAbbinati, inEsclusiva, type FileAnime } from './archivio.ts'
+import type { Disco, Luogo } from './disco.ts'
+import { ErroreDati } from './errori.ts'
+import { COMPAGNO, dividiTitolo, leggiPercorso, pezziNome, VIDEO } from './nomi.ts'
+import { coppie, pulito } from './rinomina.ts'
+import { serieDi } from './serie.ts'
+import { TITOLO } from './titoli.ts'
+import type { Copia } from './trasferimento.ts'
+
+/*
+ * Sposta dal PC al NAS gli episodi già visti.
+ * La cartella la conferma l'utente una volta per serie; l'originale va nel Cestino solo dopo una copia verificata.
+ */
+
+const MINUTO = 60_000
+/** Tempo per ripensarci dopo che un episodio è stato segnato visto da solo. */
+const PAUSA = 5 * MINUTO
+const RECENTE = 12 * 60 * MINUTO
+
+type Fase = 'attesa' | 'cestino' | 'fatto' | 'riporta' | 'elimina' | 'annullato'
+interface Spostato extends Copia { da: string; a: string }
+interface Riga { id: number; anime_id: number; visione_id: number | null; episodio: number; fase: Fase; dal: number; file: string; errore: string | null; fermo: number; fatto_il: number | null }
+interface AnimeInfo { titolo: string; originale: string; romaji: string | null; inglese: string | null; episodi: number | null; formato: string | null }
+export interface Destinazione { cartella: string; serie: string; etichette: boolean; auto: boolean }
+
+const leggiAnime = (db: DB, id: number) => {
+  const a = db.prepare(`SELECT ${TITOLO} AS titolo, a.titolo AS originale, titolo_romaji AS romaji, titolo_inglese AS inglese, episodi, formato FROM anime a WHERE id = ?`).get(id) as unknown as AnimeInfo | undefined
+  if (!a) throw new ErroreDati('Anime non trovato', 404)
+  return a
+}
+
+/** Fin dove l'hanno visto tutti: se ci sono visioni in corso conta la più indietro. */
+function vistoFino(db: DB, animeId: number): number {
+  const v = db.prepare('SELECT stato, episodio FROM visione WHERE anime_id = ?').all(animeId) as { stato: string; episodio: number }[]
+  const corso = v.filter((x) => x.stato === 'in_corso').map((x) => x.episodio)
+  return corso.length ? Math.min(...corso) : Math.max(0, ...v.map((x) => x.episodio))
+}
+
+// ---------- Cartella ----------
+
+/** Tutte le cartelle del NAS che contengono video, comprese quelle intermedie. */
+function cartelle(db: DB): string[] {
+  const tutte = new Set<string>()
+  for (const { percorso } of db.prepare("SELECT percorso FROM file WHERE luogo = 'archivio'").all() as { percorso: string }[]) {
+    for (let c = dirname(percorso); c !== '.' && !tutte.has(c); c = dirname(c)) tutte.add(c)
+  }
+  return [...tutte].sort((a, b) => a.localeCompare(b, 'it', { numeric: true }))
+}
+
+const cartellaDi = (db: DB, animeId: number) => {
+  const f = fileAbbinati(db, animeId).filter((x) => x.luogo === 'archivio')
+  return (f.filter((x) => !x.singolo).at(-1) ?? f.at(-1))?.percorso
+}
+
+function proponiCartella(db: DB, animeId: number, a: AnimeInfo, note: string[]): string {
+  const sua = cartellaDi(db, animeId)
+  if (sua) return dirname(sua)
+  const film = a.formato === 'MOVIE'
+  // Una stagione già sul NAS: la nuova va accanto, con lo stesso schema.
+  const serie = serieDi(db, animeId)
+  const io = serie.findIndex((x) => x.animeId === animeId)
+  const vicine = [...serie.slice(0, Math.max(0, io)).reverse(), ...serie.slice(io + 1)].filter((x) => x.formato !== 'MOVIE')
+  for (const x of vicine) {
+    const p = x.animeId === null ? undefined : cartellaDi(db, x.animeId)
+    if (!p || p.split(sep).length < 3) continue
+    const c = dirname(p)
+    const radice = c.split(sep).slice(0, 2).join(sep)
+    if (film) return join(radice, 'Film')
+    const stagione = Math.max(...[a.titolo, a.originale, a.romaji, a.inglese].filter(Boolean).map((t) => dividiTitolo(t!).stagione))
+    const m = /^((?:Serie|Stagione|Season) )?(0*)(\d+)( - .+)?$/i.exec(c === radice ? '' : basename(c))
+    const n = stagione > 1 ? stagione : m && serie.indexOf(x) < io ? Number(m[3]) + 1 : null
+    if (n === null) return join(radice, pulito(a.titolo))
+    const largo = m ? (m[2] + m[3]).length : 2
+    return join(m ? dirname(c) : radice, `${m ? m[1] ?? '' : 'Serie '}${String(n).padStart(largo, '0')}${m?.[4] && !m[1] ? ` - ${pulito(a.titolo)}` : ''}`)
+  }
+  // Serie nuova: la cartella delle lettere giuste. I titoli che iniziano con un numero stanno nella prima.
+  const lettere = note.filter((c) => /^[A-Z]-[A-Z]$/.test(c)).sort()
+  const nome = pulito(a.titolo).replace(/^[.@$]+/, '').replace(/[. ]+$/, '')
+  const l = nome.normalize('NFD').replace(/[^a-z]/gi, ' ')[0]?.toUpperCase() ?? ' '
+  return join(lettere.find((c) => l >= c[0] && l <= c[2]) ?? lettere[0] ?? '', nome)
+}
+
+/** Percorso scritto a mano: si controlla, e se la cartella esiste si usa il suo nome esatto. */
+function validaCartella(testo: string, note: string[]): string {
+  const pezzi = testo.split(/[\\/]/).map((p) => p.trim()).filter(Boolean)
+  if (!pezzi.length) throw new ErroreDati('Scegli la cartella sul NAS')
+  for (const p of pezzi) {
+    if (/[<>:"|?*\x00-\x1f]/.test(p) || /^[@$.]/.test(p) || /[. ]$/.test(p) || /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(p)) throw new ErroreDati(`"${p}" non è un nome di cartella valido`)
+  }
+  const nota = new Map(note.map((c) => [c.toLowerCase(), c]))
+  let c = ''
+  for (const p of pezzi) { const q = c ? join(c, p) : p; c = nota.get(q.toLowerCase()) ?? q }
+  if (c.length > 180) throw new ErroreDati('Il percorso della cartella è troppo lungo')
+  return c
+}
+
+// ---------- Nome ----------
+
+/** Come sono numerati e chiamati i file della serie già presenti nella cartella. */
+function stile(db: DB, animeId: number, cartella: string) {
+  const f = (db.prepare(`SELECT f.percorso, f.episodio AS numero, c.episodio FROM collegamento c JOIN file f ON f.id = c.file_id
+    WHERE c.anime_id = ? AND f.luogo = 'archivio' AND c.singolo = 0 AND f.episodio IS NOT NULL ORDER BY c.episodio DESC`).all(animeId) as { percorso: string; numero: number; episodio: number }[])
+    .filter((x) => dirname(x.percorso) === cartella)
+  for (const x of f) {
+    const p = pezziNome(basename(x.percorso))
+    if (p && /\S - $/.test(p.prima) && !p.prima.includes('_') && p.serie) return { serie: p.serie, stagione: p.stagione, cifre: p.cifre.length, scarto: x.numero - x.episodio }
+  }
+  return null
+}
+
+function pianifica(db: DB, disco: Disco, animeId: number, a: AnimeInfo, f: FileAnime, d: Pick<Destinazione, 'cartella' | 'serie' | 'etichette'>): { nome: string; blocco: string | null } {
+  const file = basename(f.percorso)
+  const p = pezziNome(file)
+  const s = stile(db, animeId, d.cartella)
+  const serie = (pulito(d.serie) || s?.serie || pulito(a.titolo)).replace(/[\s-]+$/, '')
+  const coda = d.etichette && p ? p.etichette.map((e) => ` [${e}]`).join('') : ''
+  let inizio = serie, titolo = ''
+  if (a.formato !== 'MOVIE' && a.episodi !== 1) {
+    inizio += ` - ${s?.stagione != null ? `${s.stagione}x` : ''}${String(f.episodio + (s?.scarto ?? 0)).padStart(Math.max(2, s?.cifre ?? 0, String(a.episodi ?? '').length), '0')}`
+    const t = db.prepare(`SELECT COALESCE((SELECT titolo FROM titolo_episodio WHERE anime_id = ?1 AND numero = ?2), (SELECT titolo FROM episodio WHERE anime_id = ?1 AND numero = ?2 AND titolo_en = 0)) AS t`).get(animeId, f.episodio) as { t: string | null }
+    // Un titolo ancora in inglese non si scrive nel nome: arriverà con Rinomina, quando c'è la traduzione.
+    if (t.t || p?.titolo) titolo = ` - ${pulito(t.t ?? p!.titolo)}`
+  }
+  const spazio = Math.min(180, 253 - disco.percorsi.archivio.length - d.cartella.length) - inizio.length - coda.length
+  if (titolo.length > spazio) titolo = titolo.slice(0, Math.max(0, spazio)).replace(/[\s,.;-]*\s\S*$/, '')
+  const nome = (inizio + titolo + coda).replace(/^[.@$]+/, '').trim()
+  const nuovo = join(d.cartella, nome + extname(file))
+  const altro = db.prepare(`SELECT f.percorso FROM collegamento c JOIN file f ON f.id = c.file_id WHERE c.anime_id = ? AND c.episodio = ? AND f.luogo = 'archivio' AND f.percorso <> ?`).get(animeId, f.episodio, nuovo) as { percorso: string } | undefined
+  const blocco = altro ? `Sul NAS c'è già questo episodio: "${basename(altro.percorso)}"`
+    : p?.doppio ? 'Il file contiene più episodi: spostalo a mano'
+      : p?.intermedio ? 'È un episodio intermedio, per esempio 9.5: spostalo a mano'
+        : spazio < 0 || disco.percorsi.archivio.length + 1 + nuovo.length > 259 ? 'Il percorso è troppo lungo: accorcia la cartella o il nome della serie' : null
+  return { nome, blocco }
+}
+
+/** Il file ha cambiato posto: l'id resta lo stesso, e resta collegato allo stesso episodio. */
+function riscrivi(db: DB, animeId: number, episodio: number, da: { luogo: Luogo; percorso: string }, a: { luogo: Luogo; percorso: string }) {
+  const l = leggiPercorso(a.percorso)
+  if (!l) return
+  const gruppo = chiaveGruppo(a.luogo, l)
+  db.prepare('DELETE FROM file WHERE luogo = ? AND percorso = ?').run(a.luogo, a.percorso)
+  db.prepare('DELETE FROM file_singolo WHERE (luogo = ? AND percorso = ?) OR (luogo = ? AND percorso = ?)').run(da.luogo, da.percorso, a.luogo, a.percorso)
+  const valori = [a.luogo, a.percorso, gruppo, l.nome, l.cartella, l.stagione, l.extra ? 1 : 0, l.episodio]
+  const { changes } = db.prepare('UPDATE file SET luogo=?, percorso=?, gruppo=?, nome=?, cartella=?, stagione=?, extra=?, episodio=? WHERE luogo=? AND percorso=?').run(...valori, da.luogo, da.percorso)
+  if (!changes) db.prepare('INSERT INTO file (luogo, percorso, gruppo, nome, cartella, stagione, extra, episodio, visto_il) VALUES (?,?,?,?,?,?,?,?,?)').run(...valori, Date.now())
+  const giusto = () => db.prepare(`SELECT 1 FROM collegamento c JOIN file f ON f.id = c.file_id WHERE f.luogo = ? AND f.percorso = ? AND c.anime_id = ? AND c.episodio = ?`).get(a.luogo, a.percorso, animeId, episodio)
+  if (giusto()) return
+  const libero = !db.prepare('SELECT 1 FROM abbinamento WHERE gruppo = ?').get(gruppo) && !db.prepare('SELECT 1 FROM file WHERE gruppo = ? AND percorso <> ?').get(gruppo, a.percorso)
+  if (libero) {
+    const scarto = l.episodio === null ? 0 : l.episodio - episodio
+    if (scarto >= 0) {
+      const { episodi } = db.prepare('SELECT episodi FROM anime WHERE id = ?').get(animeId) as { episodi: number | null }
+      db.prepare('INSERT INTO abbinamento (gruppo, da, a, anime_id, scarto) VALUES (?,?,?,?,?)').run(gruppo, scarto && scarto + 1, scarto + (episodi ?? 99999), animeId, scarto)
+    }
+  }
+  // Nella cartella quel nome vale per altro: il file si collega da solo.
+  if (!giusto()) db.prepare('INSERT OR REPLACE INTO file_singolo (luogo, percorso, anime_id, episodio) VALUES (?,?,?,?)').run(a.luogo, a.percorso, animeId, episodio)
+}
+
+// ---------- Coda ----------
+
+const ATTIVE = "fase IN ('attesa','cestino','riporta','elimina')"
+
+export function creaArchiviazione(db: DB, disco: Disco, { pausa = PAUSA } = {}) {
+  let inCorso: number | null = null
+  let giro: Promise<void> | null = null
+  let ancora = false
+
+  const riga = (id: number) => db.prepare('SELECT * FROM spostamento WHERE id = ?').get(id) as unknown as Riga | undefined
+  const aggiorna = (id: number, m: Partial<Omit<Riga, 'id'>>) => {
+    const k = Object.keys(m)
+    db.prepare(`UPDATE spostamento SET ${k.map((x) => `${x} = ?`).join(', ')} WHERE id = ?`).run(...Object.values(m) as (string | number | null)[], id)
+  }
+  const destinazione = (animeId: number) => {
+    const d = db.prepare('SELECT cartella, serie, etichette, auto FROM destinazione WHERE anime_id = ?').get(animeId) as { cartella: string; serie: string; etichette: number; auto: number } | undefined
+    return d && { ...d, etichette: d.etichette === 1, auto: d.auto === 1 }
+  }
+  const locali = (animeId: number) => fileAbbinati(db, animeId).filter((f) => f.luogo === 'locale')
+
+  function metti(animeId: number, episodio: number, visione: number | null, dal: number) {
+    const gia = db.prepare(`SELECT id FROM spostamento WHERE anime_id = ? AND episodio = ? AND ${ATTIVE}`).get(animeId, episodio) as { id: number } | undefined
+    if (gia) aggiorna(gia.id, { dal, fermo: 0, errore: null })
+    else db.prepare('INSERT INTO spostamento (anime_id, visione_id, episodio, dal) VALUES (?,?,?,?)').run(animeId, visione, episodio, dal)
+  }
+
+  async function sposta(r: Riga) {
+    const fino = vistoFino(db, r.anime_id)
+    const d = destinazione(r.anime_id)
+    if (!d) return void db.prepare('DELETE FROM spostamento WHERE id = ?').run(r.id)
+    if (r.episodio > fino) {
+      const sua = db.prepare('SELECT episodio FROM visione WHERE id = ?').get(r.visione_id) as { episodio: number } | undefined
+      // Avanzamento annullato: non c'è più niente da spostare.
+      if (!sua || sua.episodio < r.episodio) return void db.prepare('DELETE FROM spostamento WHERE id = ?').run(r.id)
+      return aggiorna(r.id, { dal: Date.now() + 10 * MINUTO, errore: 'Aspetto che sia visto in tutte le visioni in corso' })
+    }
+    const f = locali(r.anime_id).find((x) => x.episodio === r.episodio)
+    if (!f) throw new ErroreDati('Il file non c\'è più sul PC, oppure non è più collegato', 404)
+    const { nome, blocco } = pianifica(db, disco, r.anime_id, leggiAnime(db, r.anime_id), f, d)
+    if (blocco) throw new ErroreDati(blocco, 409)
+    const cartella = dirname(f.percorso)
+    const vicini = await disco.cartella('locale', cartella)
+    const file: Spostato[] = []
+    // Un'impronta che non corrisponde fa cancellare la copia provvisoria; i file definitivi non si toccano.
+    const scarta = () => Promise.all(file.map((x) => disco.concludi('archivio', x.a, '').catch(() => {})))
+    try {
+      for (const [vecchio, nuovo] of coppie(basename(f.percorso), nome, vicini)) {
+        if (!VIDEO.test(vecchio) && !COMPAGNO.test(vecchio)) continue
+        const da = join(cartella, vecchio), a = join(d.cartella, nuovo)
+        file.push({ da, a, ...await disco.copia('locale', da, 'archivio', a) })
+      }
+      // Durante una copia lunga si può aver premuto Annulla: al prossimo giro la riga sparisce.
+      if (r.episodio > vistoFino(db, r.anime_id)) return void await scarta()
+      aggiorna(r.id, { file: JSON.stringify(file) })
+      for (const x of file) await disco.concludi('archivio', x.a, x.impronta)
+    } catch (e) {
+      await scarta()
+      throw e
+    }
+    await inEsclusiva(async () => transazione(db, () => {
+      riscrivi(db, r.anime_id, r.episodio, { luogo: 'locale', percorso: file[0].da }, { luogo: 'archivio', percorso: file[0].a })
+      aggiorna(r.id, { fase: 'cestino', errore: null })
+    }))
+    await butta({ ...r, file: JSON.stringify(file) })
+  }
+
+  async function butta(r: Riga) {
+    const file = JSON.parse(r.file) as Spostato[]
+    for (const x of file) await disco.cestina(x.da, x)
+    await inEsclusiva(async () => {
+      // Una lettura della cartella fatta nel frattempo può averlo ritrovato.
+      db.prepare("DELETE FROM file WHERE luogo = 'locale' AND percorso = ?").run(file[0].da)
+      aggiorna(r.id, { fase: 'fatto', errore: null, fatto_il: Date.now() })
+    })
+  }
+
+  async function riporta(r: Riga) {
+    const file = JSON.parse(r.file) as Spostato[]
+    for (const x of file) await disco.copia('archivio', x.a, 'locale', x.da)
+    for (const x of file) await disco.concludi('locale', x.da, x.impronta)
+    await inEsclusiva(async () => transazione(db, () => {
+      riscrivi(db, r.anime_id, r.episodio, { luogo: 'archivio', percorso: file[0].a }, { luogo: 'locale', percorso: file[0].da })
+      aggiorna(r.id, { fase: 'elimina', errore: null })
+    }))
+    await togliCopia(r)
+  }
+
+  async function togliCopia(r: Riga) {
+    const file = JSON.parse(r.file) as Spostato[]
+    for (const x of file) await disco.elimina(x.a, x.impronta)
+    await inEsclusiva(async () => {
+      db.prepare("DELETE FROM file WHERE luogo = 'archivio' AND percorso = ?").run(file[0].a)
+      aggiorna(r.id, { fase: 'annullato', errore: null })
+    })
+  }
+
+  const PASSI: Partial<Record<Fase, (r: Riga) => Promise<void>>> = { attesa: sposta, cestino: butta, riporta, elimina: togliCopia }
+
+  /** Che cosa fare dopo un errore: riprovare più tardi, oppure fermarsi e chiedere. */
+  function dopoErrore(r: Riga, e: Error & { codice?: number; code?: string }) {
+    const tra = (minuti: number, errore: string) => aggiorna(r.id, { dal: Date.now() + minuti * MINUTO, errore })
+    if (e.codice === 503) return tra(0.5, 'Aspetto che PC e NAS siano accesi e collegati')
+    if (e.codice === 423) return tra(1, 'Il video è ancora aperto: lo sposto quando lo chiudi')
+    if (e.codice === 404 || e.codice === 409) return aggiorna(r.id, { fermo: 1, errore: e.message })
+    if (e.message === 'Comando sconosciuto') return tra(2, 'L\'aiutante sul PC va aggiornato: riavvialo con "npm run aiutante"')
+    if (e.code === 'ENOSPC') return aggiorna(r.id, { fermo: 1, errore: 'Spazio esaurito: libera spazio e riprova' })
+    if (['EPERM', 'EACCES'].includes(e.code ?? '')) return tra(10, 'Permesso negato: il file è in uso, oppure la cartella è in sola lettura')
+    console.error('Spostamento non riuscito:', e.message)
+    tra(e.code === 'INCERTO' ? 1 : 10, `Non riuscito, riprovo: ${e.message}`)
+  }
+
+  async function fai() {
+    do {
+      ancora = false
+      for (;;) {
+        const r = db.prepare(`SELECT * FROM spostamento WHERE ${ATTIVE} AND fermo = 0 AND dal <= ? ORDER BY fase = 'attesa', id LIMIT 1`).get(Date.now()) as unknown as Riga | undefined
+        if (!r) break
+        inCorso = r.id
+        // Se un passaggio finisce senza cambiare nulla, non deve ripartire subito.
+        aggiorna(r.id, { dal: Date.now() + MINUTO })
+        try { await PASSI[r.fase]!(r) } catch (e) { if (riga(r.id)) dopoErrore(riga(r.id)!, e as Error) } finally { inCorso = null }
+      }
+    } while (ancora)
+  }
+  /** Una copia alla volta. */
+  function lavora(): Promise<void> {
+    if (giro) { ancora = true; return giro }
+    giro = fai().finally(() => { giro = null })
+    return giro
+  }
+
+  const annullabile = (r: Riga) => {
+    const f = JSON.parse(r.file) as Spostato[]
+    return ['cestino', 'fatto'].includes(r.fase) && f.length > 0 && Boolean(db.prepare("SELECT 1 FROM file WHERE luogo = 'archivio' AND percorso = ?").get(f[0].a))
+  }
+  const mostra = (r: Riga) => {
+    const f = JSON.parse(r.file) as Spostato[]
+    return {
+      id: r.id, episodio: r.episodio, fase: r.fase, fermo: r.fermo === 1, inCorso: inCorso === r.id, dal: r.dal, errore: r.errore,
+      nome: f.length ? basename(f[0].a) : null, dove: f.length ? dirname(f[0].a) : null, annullabile: annullabile(r),
+    }
+  }
+
+  return {
+    lavora,
+    /** Un episodio è stato visto fino in fondo in VLC. */
+    dopoVisto(visione: number, episodio: number) {
+      const v = db.prepare('SELECT anime_id FROM visione WHERE id = ?').get(visione) as { anime_id: number } | undefined
+      if (!v || !destinazione(v.anime_id)?.auto) return
+      const f = fileAbbinati(db, v.anime_id).filter((x) => x.episodio === episodio)
+      if (f.some((x) => x.luogo === 'locale') && !f.some((x) => x.luogo === 'archivio')) metti(v.anime_id, episodio, visione, Date.now() + pausa)
+    },
+    /** Per la scheda. */
+    di(animeId: number) {
+      const righe = db.prepare(`SELECT * FROM spostamento WHERE anime_id = ? AND (${ATTIVE} OR fase = 'fatto' AND fatto_il > ?) ORDER BY episodio`).all(animeId, Date.now() - RECENTE) as unknown as Riga[]
+      return { auto: destinazione(animeId)?.auto ?? false, righe: righe.map(mostra) }
+    },
+    anteprima(animeId: number, q: { cartella?: string; serie?: string; etichette?: boolean }) {
+      const a = leggiAnime(db, animeId)
+      const note = cartelle(db)
+      const d = destinazione(animeId)
+      const cartella = q.cartella?.trim() ? validaCartella(q.cartella, note) : d?.cartella ?? proponiCartella(db, animeId, a, note)
+      const scelta = { cartella, serie: q.serie ?? d?.serie ?? '', etichette: q.etichette ?? d?.etichette ?? false }
+      const fino = vistoFino(db, animeId)
+      return {
+        ...scelta, confermata: Boolean(d), auto: d?.auto ?? false, esiste: note.includes(cartella), cartelle: note, radice: disco.percorsi.archivio,
+        file: locali(animeId).map((f) => {
+          const { nome, blocco } = pianifica(db, disco, animeId, a, f, scelta)
+          return { id: f.id, episodio: f.episodio, attuale: basename(f.percorso), nuovo: nome + extname(f.percorso), blocco, visto: f.episodio <= fino }
+        }),
+      }
+    },
+    imposta(animeId: number, d: Destinazione & { sposta: boolean }) {
+      const a = leggiAnime(db, animeId)
+      const cartella = validaCartella(d.cartella, cartelle(db))
+      const serie = pulito(d.serie)
+      db.prepare(`INSERT INTO destinazione (anime_id, cartella, serie, etichette, auto) VALUES (?,?,?,?,?)
+        ON CONFLICT(anime_id) DO UPDATE SET cartella=excluded.cartella, serie=excluded.serie, etichette=excluded.etichette, auto=excluded.auto`).run(animeId, cartella, serie, Number(d.etichette), Number(d.auto))
+      if (!d.auto) db.prepare("DELETE FROM spostamento WHERE anime_id = ? AND fase = 'attesa' AND visione_id IS NOT NULL AND id <> ?").run(animeId, inCorso ?? -1)
+      let messi = 0
+      if (d.sposta) {
+        const fino = vistoFino(db, animeId)
+        for (const f of locali(animeId)) {
+          if (f.episodio > fino || pianifica(db, disco, animeId, a, f, { ...d, cartella, serie }).blocco) continue
+          metti(animeId, f.episodio, null, Date.now())
+          messi++
+        }
+        void lavora()
+      }
+      return { messi }
+    },
+    annulla(id: number) {
+      const r = riga(id)
+      if (!r || !annullabile(r)) throw new ErroreDati('Questo spostamento non si può più annullare', 409)
+      if (inCorso === id) throw new ErroreDati('Lo spostamento sta finendo: riprova tra poco', 409)
+      aggiorna(id, { fase: 'riporta', dal: Date.now(), fermo: 0, errore: null, fatto_il: null })
+      void lavora()
+    },
+    riprova(id: number) {
+      aggiorna(id, { fermo: 0, errore: null, dal: Date.now() })
+      void lavora()
+    },
+    /** Lascia tutto com'è adesso. */
+    lascia(id: number) {
+      const r = riga(id)
+      if (!r) return
+      if (inCorso === id) throw new ErroreDati('La copia è già in corso: quando finisce potrai annullarla', 409)
+      if (r.fase === 'attesa') db.prepare('DELETE FROM spostamento WHERE id = ?').run(id)
+      else aggiorna(id, { fase: r.fase === 'elimina' ? 'annullato' : 'fatto', fermo: 0, errore: null, fatto_il: Date.now() })
+    },
+    /** Ultimo spostamento partito da solo, per mostrarlo con "Annulla". */
+    ultimo() {
+      const r = db.prepare("SELECT * FROM spostamento WHERE fase = 'fatto' AND visione_id IS NOT NULL AND fatto_il > ? ORDER BY fatto_il DESC LIMIT 1").get(Date.now() - RECENTE) as unknown as Riga | undefined
+      return r && annullabile(r) ? { id: r.id, il: r.fatto_il!, animeId: r.anime_id, episodio: r.episodio, titolo: leggiAnime(db, r.anime_id).titolo } : null
+    },
+  }
+}
+export type Archiviazione = ReturnType<typeof creaArchiviazione>

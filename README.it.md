@@ -1,0 +1,67 @@
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="logo/zibellino/zibellino-marchio-scuro.svg"><img src="logo/zibellino/zibellino-marchio-chiaro.svg" alt="Anime List Manager" width="420"></picture></p>
+
+[English](README.md) · **Italiano**
+
+Una lista di anime personale, che tieni in casa tua: che cosa hai visto, a che episodio sei, con chi lo guardi e dove trovarlo (file sul PC, sul NAS o pagina web). Funziona su un PC Windows o in un contenitore su un NAS, per un solo utente.
+
+![La lista degli anime in corso](docs/screenshots/lista.webp)
+
+## Che cosa fa
+
+- **Lista** con cinque stati, voti, note, rewatch e un avanzamento separato per ogni gruppo di amici. Tre viste, tema chiaro e scuro.
+- **Schede in italiano**: titoli, sinossi ed episodi da AniList, Wikipedia e TMDB; dove manca l'italiano resta l'inglese.
+- **I tuoi file**: riconosce serie, stagione ed episodio dal nome, propone l'abbinamento e aspetta la tua conferma. Segnala gli episodi mancanti.
+- **Riproduzione** in VLC sul PC, oppure nel browser su telefono e portatile. L'episodio si segna visto verso la fine, e si può annullare.
+- **Rinomina** con i titoli italiani degli episodi e **spostamento** di quelli visti dal PC al NAS, con controllo della copia.
+- **Nuovi episodi**: etichetta, pagina dedicata e notifica di Windows.
+- **Stagioni che mancano** alle serie che segui.
+- **Statistiche** per anno.
+- **Sincronizzazione con AniList** nei due versi.
+- **Importazione** di una lista esportata in formato XML di MyAnimeList.
+
+| Griglia, tema scuro | Telefono |
+|---|---|
+| ![Vista a griglia](docs/screenshots/griglia-scura.webp) | <img src="docs/screenshots/telefono-griglia.webp" alt="Griglia compatta sul telefono" width="260"> |
+
+## Che cosa serve
+
+- [Node.js](https://nodejs.org) 26 o successivo (esegue TypeScript direttamente e contiene già SQLite).
+- Windows 10 o 11 per VLC, notifiche e Cestino; [VLC](https://www.videolan.org) per guardare i video sul PC.
+- Facoltativi: una chiave gratuita di [TMDB](https://www.themoviedb.org/settings/api) per i testi in italiano, un profilo AniList, un NAS con i contenitori (provato su un QNAP ARM a 64 bit).
+
+## Per iniziare
+
+```powershell
+git clone https://github.com/Holycleric/AnimeListManager.git
+cd AnimeListManager
+npm ci
+npm run build
+npm start
+```
+
+Poi apri http://localhost:4777. Per indicare le cartelle dei video, copia `.env.example` in `.env` e modificalo.
+
+Primi passi, installazione sul NAS e uso di tutti i giorni: **[guida d'uso](docs/guida.it.md)**.
+
+## I tuoi dati
+
+- Sta tutto nella cartella `dati`: lista, impostazioni, copie giornaliere. Git la ignora, insieme a `.env`.
+- Sul PC l'app risponde solo a quel computer. Quando è aperta alla rete la password è obbligatoria.
+- Verso AniList, TMDB e Wikipedia partono solo ID e titoli degli anime, comprese le ricerche. Per i nuovi episodi legge ogni 15 minuti gli elenchi pubblici di tre siti. Se attivi la sincronizzazione, ad AniList arrivano anche stati, episodi, rewatch e, se vuoi, i voti.
+- L'app non scarica e non ospita video. I siti a cui può rimandare sono indipendenti da questo progetto: verifica di poterli usare nel tuo Paese.
+
+## Sviluppo
+
+`npm test` esegue le prove, `npm run check` controlla i tipi. Le scelte di progetto sono in [PROGETTO.md](PROGETTO.md).
+
+| Cartella | Contenuto |
+|---|---|
+| `server` | server Fastify e database SQLite |
+| `web` | interfaccia React |
+| `aiutante` | programma che collega il PC all'app sul NAS |
+| `nas` | contenitori e pubblicazione sul NAS |
+| `test` | prove automatiche |
+
+## Crediti e licenza
+
+Codice con [licenza MIT](LICENSE). Dati da [AniList](https://anilist.co), [TMDB](https://www.themoviedb.org), Wikipedia e [Fribb/anime-lists](https://github.com/Fribb/anime-lists). Questo prodotto usa l'API di TMDB ma non è approvato né certificato da TMDB. Il personaggio del logo è ispirato a un disegno di chemicalkirin. Copertine e titoli negli screenshot appartengono ai rispettivi proprietari; lista, voti e amici mostrati sono inventati.

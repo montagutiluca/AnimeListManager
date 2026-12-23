@@ -1,0 +1,230 @@
+# Guida d'uso
+
+[English](guide.en.md) · **Italiano** · [Torna al README](../README.it.md)
+
+1. [Installazione sul PC](#1-installazione-sul-pc)
+2. [Primi passi](#2-primi-passi)
+3. [La lista](#3-la-lista)
+4. [La scheda di un anime](#4-la-scheda-di-un-anime)
+5. [I tuoi file](#5-i-tuoi-file)
+6. [Guardare un episodio](#6-guardare-un-episodio)
+7. [Rinominare e spostare i file](#7-rinominare-e-spostare-i-file)
+8. [Novità e stagioni mancanti](#8-novità-e-stagioni-mancanti)
+9. [Statistiche](#9-statistiche)
+10. [Sincronizzazione con AniList](#10-sincronizzazione-con-anilist)
+11. [Installazione sul NAS](#11-installazione-sul-nas)
+12. [Telefono](#12-telefono)
+13. [Copie di sicurezza e problemi comuni](#13-copie-di-sicurezza-e-problemi-comuni)
+
+Gli screenshot mostrano una lista dimostrativa: voti, amici e avanzamento sono inventati.
+
+## 1. Installazione sul PC
+
+1. Installa [Node.js](https://nodejs.org) 26 o successivo e, per guardare i video, [VLC](https://www.videolan.org).
+2. Scarica il progetto e, dalla sua cartella, esegui:
+
+   ```powershell
+   npm ci
+   npm run build
+   ```
+
+3. Copia `.env.example`, chiama la copia `.env` e scrivi dove tieni i video. Se non hai file, salta questo passaggio.
+
+   | Riga | Che cosa indica | Etichetta nell'app |
+   |---|---|---|
+   | `ALM_PC_LOCALE` | la cartella sul PC, per esempio `D:\Video` | Locale |
+   | `ALM_PC_ARCHIVIO` | la cartella dell'archivio, per esempio `\\NAS\Anime` | NAS |
+
+4. Avvia con `npm start` e apri <http://localhost:4777>. In alternativa fai doppio clic su `Avvia.cmd`. L'app resta attiva finché la finestra è aperta.
+
+Se hai un NAS che può eseguire contenitori, puoi passare direttamente alla [sezione 11](#11-installazione-sul-nas).
+
+## 2. Primi passi
+
+**Riempi la lista.** Hai due modi:
+
+- **Aggiungi anime**: scrivi il titolo giapponese o inglese, scegli lo stato e premi Aggiungi.
+- **Confronta**: carica un file XML in formato MyAnimeList, per esempio quello esportato da AnimeWorld. Vedi le differenze e scegli che cosa copiare; niente viene sostituito da solo.
+
+![Ricerca e aggiunta di un anime](screenshots/aggiungi.webp)
+
+**Attiva i testi in italiano.** Apri le impostazioni (icona con i cursori), crea la chiave gratuita di TMDB seguendo i passaggi e incollala. Trame e titoli degli episodi si scaricano da soli.
+
+![Impostazioni](screenshots/impostazioni.webp)
+
+**Aggiungi gli amici** con il pulsante Amici: bastano i nomi. Poi, nella scheda di ogni anime, indichi con chi lo guardi.
+
+## 3. La lista
+
+![Lista degli anime in corso](screenshots/lista.webp)
+
+- In alto scegli lo **stato**: In corso, Completati, In pausa, Droppati, Da guardare.
+- **+1** segna visto il prossimo episodio. Hai qualche secondo per premere **Annulla**.
+- **▶** apre il prossimo episodio. Se non hai il file ma hai salvato un link, apre la pagina web.
+- I trattini indicano quanti episodi già usciti ti restano da vedere.
+- L'etichetta gialla segnala un episodio appena uscito.
+- Puoi filtrare per amico, genere e posizione dei file, e ordinare anche per novità o episodi da vedere. Il tasto `/` porta alla ricerca.
+
+I tre pulsanti a destra cambiano la vista: lista, griglia e griglia compatta. L'icona del sole o della luna cambia il tema.
+
+![Vista a griglia con il tema scuro](screenshots/griglia-scura.webp)
+
+![Vista a griglia compatta](screenshots/griglia-compatta.webp)
+
+## 4. La scheda di un anime
+
+Premi su un anime per aprirla.
+
+![Scheda di un anime](screenshots/scheda.webp)
+
+- **Dove guardarlo**: prossimo episodio, elenco dei file, link alle pagine web.
+- **Episodi**: titoli e trame; premi su un titolo per leggere la trama. Quella del prossimo episodio è in cima.
+- **La tua visione**: stato, episodio, voto, lingua, amici e note.
+- **Inizia un rewatch**: un nuovo avanzamento, che non tocca quello già completato.
+- **Segui anche con altri**: un secondo avanzamento della stessa serie, per esempio con un amico.
+- **Correggi titolo, sinossi o episodi**: ciò che scrivi a mano ha la precedenza sugli aggiornamenti automatici.
+
+![Episodi e visione personale](screenshots/scheda-episodi.webp)
+
+## 5. I tuoi file
+
+L'app legge le cartelle all'avvio, ogni 6 ore e quando premi **Rileggi le cartelle**. Collegare i file non li modifica.
+
+![Abbinamento dei file agli anime](screenshots/file.webp)
+
+1. Premi **File**.
+2. In **Da confermare** controlla le proposte: togli la spunta a quelle sbagliate, oppure premi **Cambia**.
+3. Premi **Conferma**. Gli episodi che aggiungi dopo si collegano da soli.
+4. In **Senza proposta** trovi ciò che non è stato riconosciuto: scegli l'anime, oppure **Ignora** se non è un anime.
+
+I nomi riconosciuti sono i più comuni: `Titolo - 04`, `Titolo - 2x06`, `Titolo S02E06`, `Titolo_Ep_11_SUB_ITA`, e le sottocartelle `Stagione 02`.
+
+Nella scheda, **Scegli un episodio** mostra i file che hai: quelli già visti sono più scuri, quelli mancanti in rosso.
+
+![File di una serie](screenshots/scheda-file.webp)
+
+## 6. Guardare un episodio
+
+**Sul PC dove gira l'app**, il pulsante ▶ apre VLC. Verso la fine (90%) l'episodio si segna visto; se ti fermi prima, la volta dopo riparti da lì. Non serve configurare VLC.
+
+**Con l'app sul NAS**, ogni computer sceglie una volta dove vedere i video. La scelta si cambia dalle impostazioni.
+
+![Scelta tra browser e VLC](screenshots/dove-guardare.webp)
+
+- **Qui, nel browser**: per il portatile e fuori casa. Funziona con i file sul NAS.
+- **In VLC**: per il PC di casa. Serve l'[aiutante](#collegare-il-pc).
+
+![Lettore nel browser](screenshots/lettore.webp)
+
+Nel lettore valgono spazio (pausa), frecce (10 secondi avanti o indietro) e F (schermo intero). Il browser legge MP4 e MKV con video H.264, HEVC o AV1 e audio AAC, se il dispositivo li supporta. Per gli altri formati (AVI, audio AC3) l'app propone VLC.
+
+**Da un sito**: se apri il prossimo episodio da un link salvato, quando torni l'app ti chiede se lo hai visto.
+
+## 7. Rinominare e spostare i file
+
+**Rinomina i file**, nella scheda, aggiunge numero e titolo italiano dell'episodio. Vedi l'anteprima, puoi correggere ogni nome, e puoi annullare l'ultima rinomina. Un file esistente non viene mai sostituito.
+
+![Anteprima della rinomina](screenshots/rinomina.webp)
+
+**Sposta sul NAS…** porta nell'archivio gli episodi visti che stanno sul PC. Confermi la cartella una volta per serie; da lì in poi, se vuoi, gli episodi visti in VLC si spostano da soli dopo 5 minuti. L'app copia il file, controlla che la copia sia identica e solo allora mette l'originale nel Cestino.
+
+![Spostamento degli episodi visti](screenshots/sposta-sul-nas.webp)
+
+## 8. Novità e stagioni mancanti
+
+**Novità** elenca gli episodi usciti negli ultimi 7 giorni per le serie in corso. Conta la lingua che hai scelto nella scheda: con ITA vedi solo i doppiati. Se colleghi il PC, arriva anche una notifica di Windows.
+
+![Nuovi episodi](screenshots/novita.webp)
+
+**Stagioni** mostra seguiti e film delle tue serie che non hai ancora in lista. **Ignora** nasconde quelli che non ti interessano.
+
+![Stagioni mancanti](screenshots/stagioni.webp)
+
+## 9. Statistiche
+
+Anime finiti, episodi, ore, voti e generi, in totale o per anno. Le serie viste prima di usare l'app non hanno una data: puoi indicare l'anno da questa pagina o dalla scheda.
+
+![Statistiche](screenshots/statistiche.webp)
+
+## 10. Sincronizzazione con AniList
+
+Tiene uguali le due liste: un episodio segnato da una parte arriva anche dall'altra.
+
+1. Apri **Impostazioni → Apri AniList**, segui il link e autorizza l'app.
+2. Copia il codice che compare e incollalo nell'app. **Non darlo a nessuno**: permette di modificare il tuo profilo.
+
+   ![Collegamento del profilo](screenshots/anilist-collega.webp)
+
+3. Premi **Mostra che cosa cambia**. Finché non avvii, su AniList non viene scritto nulla.
+4. Scegli se inviare i voti e se rendere private le voci nuove, poi premi **Avvia la sincronizzazione**.
+
+   ![Anteprima del primo invio](screenshots/anilist-anteprima.webp)
+
+Da sapere:
+
+- Al primo invio, dove i dati sono diversi vale la lista dell'app.
+- AniList accetta poche richieste al minuto: con centinaia di anime il primo invio può durare mezz'ora.
+- Poi le modifiche dell'app partono entro un minuto; quelle di AniList arrivano entro 15 minuti, o subito con **Sincronizza ora**.
+- Se cambi lo stesso anime da entrambe le parti, vale l'app.
+- Le eliminazioni non passano da sole: l'app ti chiede che cosa fare.
+- Amici, note, date, file e link non vengono inviati.
+- Il codice dura un anno, poi va rinnovato.
+
+Il collegamento usa l'applicazione AniList registrata per questo progetto. Per usarne una tua, creala nelle [impostazioni di AniList](https://anilist.co/settings/developer) con indirizzo di ritorno `https://anilist.co/api/v2/oauth/pin` e cambia `CLIENT` in `server/sincro.ts`.
+
+## 11. Installazione sul NAS
+
+Così l'app è sempre accesa e raggiungibile da ogni dispositivo. I passaggi sono per QNAP con Container Station; altrove cambiano i percorsi in `nas/compose.yml`.
+
+1. Nel file `.env` del PC scrivi `ALM_INDIRIZZO` (indirizzo dell'app, per esempio `http://192.168.1.10:4777`), `ALM_CONDIVISA` (cartella condivisa dei contenitori) e, se vuoi l'accesso da fuori, `ALM_DOMINIO`.
+2. Dal PC esegui `npm run nas`: compila l'app e la copia sul NAS. La prima volta copia anche la lista, se ne hai una.
+3. Copia `nas/compose.yml` in `nas/compose.mio.yml` (git lo ignora), sostituisci indirizzo, dominio e cartella dei video, poi incollalo in **Container Station → Applicazioni → Crea**. Se non ti serve l'accesso da fuori, togli il servizio `https`.
+4. Apri l'indirizzo dell'app. Per creare la password serve il codice scritto nei log del contenitore `anime-list-manager`.
+
+Per aggiornare: `npm run nas`, poi riavvia il contenitore.
+
+> Dopo il passaggio la lista che conta è quella sul NAS. `npm run nas -- --dati` la sostituisce con quella del PC: usalo solo per un ripristino.
+
+### Collegare il PC
+
+L'**aiutante** permette all'app sul NAS di aprire VLC, mostrare le notifiche e vedere i file che stanno solo sul PC.
+
+1. Nell'app: **Impostazioni → Collegamento con il PC → Crea un codice**.
+2. Sul PC, nella cartella del progetto: `npm run aiutante`, poi inserisci il codice.
+
+Può partire insieme a Windows. È il PC a chiamare il NAS, quindi sul PC non si apre nessuna porta. Per toglierlo: `npm run aiutante -- rimuovi`.
+
+### Accesso da fuori casa
+
+Serve un dominio, anche gratuito (DDNS), che punti alla tua connessione. Il secondo contenitore ottiene da solo il certificato https. Sul router inoltra:
+
+| Porta esterna | Verso il NAS |
+|---|---|
+| 4777 | 8443 |
+| 80 | 8081 (serve per il certificato) |
+
+Non inoltrare la porta 4777 verso la 4777: quella non è cifrata. Non esporre mai la pagina di amministrazione del NAS.
+
+## 12. Telefono
+
+Apri l'indirizzo https dell'app e, dal menu del browser, scegli **Aggiungi a schermata Home**. I video si aprono nell'app; per i formati che il telefono non legge c'è **Apri in VLC**.
+
+<p>
+<img src="screenshots/telefono-lista.webp" alt="Lista sul telefono" width="250">
+<img src="screenshots/telefono-scheda.webp" alt="Scheda sul telefono" width="250">
+<img src="screenshots/telefono-griglia.webp" alt="Griglia compatta sul telefono" width="250">
+</p>
+
+## 13. Copie di sicurezza e problemi comuni
+
+Ogni giorno l'app copia la lista in `dati/backup` e tiene le ultime 14 copie. Per ripristinarne una: ferma l'app, metti la copia al posto di `dati/anime.db`, elimina `anime.db-wal` e `anime.db-shm` se ci sono, riavvia.
+
+| Problema | Che cosa fare |
+|---|---|
+| Errore 502 subito dopo un riavvio del NAS | L'app sta ancora partendo: riprova dopo un minuto |
+| "Il PC di casa è spento, oppure l'aiutante è chiuso" | Accendi il PC, oppure esegui `npm run aiutante` |
+| Il video si vede ma non si sente | L'audio è in un formato che il browser non legge: usa VLC |
+| VLC non trovato | Scrivi il percorso in `.env` con `ALM_VLC` |
+| Password dimenticata | Avvia una volta il contenitore con `ALM_AZZERA_PASSWORD: "si"`, poi togli la riga |
+| Una serie ha gli episodi sbagliati | Nella scheda, **Correggi titolo, sinossi o episodi**: indica la pagina TMDB e il primo episodio |
+| Manca il titolo italiano degli episodi | **Rinomina i file → Titoli degli episodi in italiano**: incolla un elenco, `1. Titolo` per riga |
