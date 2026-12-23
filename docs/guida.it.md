@@ -15,6 +15,7 @@
 11. [Installazione sul NAS](#11-installazione-sul-nas)
 12. [Telefono](#12-telefono)
 13. [Copie di sicurezza e problemi comuni](#13-copie-di-sicurezza-e-problemi-comuni)
+14. [Film, telefilm e altri video](#14-film-telefilm-e-altri-video)
 
 Gli screenshot mostrano una lista dimostrativa: voti, amici e avanzamento sono inventati.
 
@@ -95,11 +96,15 @@ L'app legge le cartelle all'avvio, ogni 6 ore e quando premi **Rileggi le cartel
 1. Premi **File**.
 2. In **Da confermare** controlla le proposte: togli la spunta a quelle sbagliate, oppure premi **Cambia**.
 3. Premi **Conferma**. Gli episodi che aggiungi dopo si collegano da soli.
-4. In **Senza proposta** trovi ciò che non è stato riconosciuto: scegli l'anime, oppure **Ignora** se non è un anime.
+4. In **Senza proposta** trovi ciò che non è stato riconosciuto: scegli l'anime, oppure **Ignora**. Se è un film, un telefilm o un cartone, premi **Non è un anime**: passa nella sezione [Altri video](#14-film-telefilm-e-altri-video).
 
 I nomi riconosciuti sono i più comuni: `Titolo - 04`, `Titolo - 2x06`, `Titolo S02E06`, `Titolo_Ep_11_SUB_ITA`, e le sottocartelle `Stagione 02`.
 
 Nella scheda, **Scegli un episodio** mostra i file che hai: quelli già visti sono più scuri, quelli mancanti in rosso.
+
+Un file che contiene più episodi, come `Serie - 65-66 - Titolo`, occupa un riquadro solo, **65-66**. Vederlo fino in fondo segna tutti i suoi episodi.
+
+Nella lista, un **!** rosso accanto a **NAS** o **Locale** dice che la serie è finita ma ti mancano degli episodi: passaci sopra per sapere quali. Per vederle tutte insieme: **Filtri e ordine → Dove → Con episodi mancanti**.
 
 ![File di una serie](screenshots/scheda-file.webp)
 
@@ -122,11 +127,13 @@ Nel lettore valgono spazio (pausa), frecce (10 secondi avanti o indietro) e F (s
 
 ## 7. Rinominare e spostare i file
 
-**Rinomina i file**, nella scheda, aggiunge numero e titolo italiano dell'episodio. Vedi l'anteprima, puoi correggere ogni nome, e puoi annullare l'ultima rinomina. Un file esistente non viene mai sostituito.
+**Rinomina i file**, nella scheda, aggiunge numero e titolo italiano dell'episodio. Vedi l'anteprima, puoi correggere ogni nome, e puoi annullare l'ultima rinomina. Se hai collegato un singolo file a un episodio diverso da quello scritto nel nome, propone anche il numero corretto. Un file esistente non viene mai sostituito.
+
+Un riepilogo o uno speciale senza numero proprio prende una **R** dopo il numero dell'episodio che lo precede: `Serie - 1x13R - Il riassunto`. Si guarda dalla scheda, al suo posto tra gli episodi, ma non conta nell'avanzamento.
 
 ![Anteprima della rinomina](screenshots/rinomina.webp)
 
-**Sposta sul NAS…** porta nell'archivio gli episodi visti che stanno sul PC. Confermi la cartella una volta per serie; da lì in poi, se vuoi, gli episodi visti in VLC si spostano da soli dopo 5 minuti. L'app copia il file, controlla che la copia sia identica e solo allora mette l'originale nel Cestino.
+**Sposta sul NAS…** porta nell'archivio gli episodi visti che stanno sul PC. Confermi la cartella una volta per serie; da lì in poi, se vuoi, gli episodi visti in VLC si spostano da soli dopo 5 minuti. L'app copia il file, controlla che la copia sia identica e solo allora mette l'originale nel Cestino. Con **Sposta anche gli episodi non ancora visti** ci vanno subito tutti, così li guardi anche da fuori casa: restano da vedere.
 
 ![Spostamento degli episodi visti](screenshots/sposta-sul-nas.webp)
 
@@ -181,7 +188,7 @@ Così l'app è sempre accesa e raggiungibile da ogni dispositivo. I passaggi son
 3. Copia `nas/compose.yml` in `nas/compose.mio.yml` (git lo ignora), sostituisci indirizzo, dominio e cartella dei video, poi incollalo in **Container Station → Applicazioni → Crea**. Se non ti serve l'accesso da fuori, togli il servizio `https`.
 4. Apri l'indirizzo dell'app. Per creare la password serve il codice scritto nei log del contenitore `anime-list-manager`.
 
-Per aggiornare: `npm run nas`, poi riavvia il contenitore.
+Per aggiornare: `npm run nas`, poi riavvia il contenitore. Se cambia la configurazione (`compose`), riavviare non basta: va incollata di nuovo in **Container Station → Applicazioni → anime-list-manager → Ricrea**.
 
 > Dopo il passaggio la lista che conta è quella sul NAS. `npm run nas -- --dati` la sostituisce con quella del PC: usalo solo per un ripristino.
 
@@ -228,3 +235,29 @@ Ogni giorno l'app copia la lista in `dati/backup` e tiene le ultime 14 copie. Pe
 | Password dimenticata | Avvia una volta il contenitore con `ALM_AZZERA_PASSWORD: "si"`, poi togli la riga |
 | Una serie ha gli episodi sbagliati | Nella scheda, **Correggi titolo, sinossi o episodi**: indica la pagina TMDB e il primo episodio |
 | Manca il titolo italiano degli episodi | **Rinomina i file → Titoli degli episodi in italiano**: incolla un elenco, `1. Titolo` per riga |
+
+## 14. Film, telefilm e altri video
+
+Accanto agli anime c'è la sezione **Altri video**: film, telefilm, cartoni, spettacoli, documentari e video amatoriali. Stato, voto, note, amici e lettore funzionano come per gli anime. Questi titoli non vanno mai su AniList e hanno statistiche separate.
+
+**Cartelle.** L'app può leggere altre cartelle, oltre a quella degli anime, senza mai modificarle. Si indicano con `ALM_ALTRI`: nel file `nas/compose.yml`, insieme ai volumi, se l'app è sul NAS; in `.env` se è sul PC. Se usi l'aiutante, riavvialo dopo l'aggiornamento.
+
+**Aggiungere ciò che hai già.**
+
+1. In **Altri video** premi **Abbina i file**, poi **Cerca i dati**. Titolo italiano, copertina e trama arrivano da TMDB: serve la chiave, nelle Impostazioni.
+2. In **Pronti** scorri l'elenco, togli la spunta a ciò che non torna e premi **Conferma**.
+3. In **Da controllare** spunta le proposte giuste; per le altre premi **Scegli** e cerca il titolo.
+4. In **Senza dati** cerca tu, oppure aggiungi con il nome del file.
+5. Gli anime trovati in queste cartelle vanno tra gli anime. **Più tardi** e **Ignora** mettono da parte gli altri.
+
+I titoli aggiunti partono da **Da guardare**. Per segnare quelli già visti: **Seleziona**, scegli i titoli, poi **Completati** e **Applica**. Si può annullare.
+
+**Serie.** Una scheda contiene tutte le stagioni, con gli episodi numerati 1x01, 1x02. Il **!** rosso segnala gli episodi mancanti. I nuovi episodi nella stessa cartella si collegano da soli.
+
+**Versioni.** Se di un film hai più file, stanno nella stessa scheda: scegli tu quale guardare.
+
+**Correggere a mano.** In fondo alla scheda, **Modifica i dati** cambia titolo, tipo, anno, copertina, trama ed episodi per stagione. Per qualcosa che non è tra i file usa **Aggiungi film o serie**.
+
+**Video personali.** I video nella cartella `Amatoriali`, e nelle cartelle indicate con `ALM_PRIVATE`, compaiono con il nome del file e non vengono mai cercati su internet.
+
+**Formati.** Le immagini disco (ISO) risultano presenti, ma non si aprono dall'app. Gli AVI si aprono solo in VLC.

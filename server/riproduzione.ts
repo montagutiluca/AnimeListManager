@@ -20,9 +20,13 @@ export function creaRiproduzione(db: DB, visto?: (visione: number, episodio: num
       const v = cerca(visione)
       if (!v || v.stato === 'completato' || episodio !== v.episodio + 1 || durata <= 0 || secondi > durata) return
       if (secondi / durata >= SOGLIA) {
-        avanza(db, visione, 1)
+        // Un file con più episodi ("65-66") li fa vedere tutti: se ce n'è anche uno separato, vale quello.
+        const { fino } = db.prepare(`SELECT min(c.fino) AS fino FROM collegamento c JOIN visione v ON v.anime_id = c.anime_id
+          WHERE v.id = ?1 AND ?2 BETWEEN c.episodio AND c.fino`).get(visione, episodio) as { fino: number | null }
+        const ultimoVisto = Math.max(episodio, fino ?? episodio)
+        avanza(db, visione, ultimoVisto - episodio + 1)
         db.prepare('DELETE FROM ripresa WHERE visione_id = ?').run(visione)
-        ultimo = { il: Date.now(), visione, episodio, prima: { ...v } }
+        ultimo = { il: Date.now(), visione, episodio: ultimoVisto, prima: { ...v } }
         visto?.(visione, episodio)
       } else if (secondi >= MINIMO) {
         db.prepare(`INSERT INTO ripresa (visione_id, episodio, secondi, durata, il) VALUES (?,?,?,?,?)

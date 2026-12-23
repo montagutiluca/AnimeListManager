@@ -18,6 +18,7 @@ The interface is in Italian. This guide gives the Italian label in **bold**, fol
 12. [Phone](#12-phone)
 13. [Backups and common problems](#13-backups-and-common-problems)
 14. [Labels](#14-labels)
+15. [Films, TV series and other videos](#15-films-tv-series-and-other-videos)
 
 The screenshots show a demo list: ratings, friends and progress are made up.
 
@@ -104,6 +105,10 @@ Common names are recognised: `Title - 04`, `Title - 2x06`, `Title S02E06`, `Titl
 
 In the details, **Scegli un episodio** (choose an episode) shows the files you have: the ones already seen are darker, the missing ones are red.
 
+A file holding several episodes, like `Series - 65-66 - Title`, takes a single box, **65-66**. Watching it to the end marks all of its episodes.
+
+In the list, a red **!** next to **NAS** or **Locale** (this PC) means the series has ended but you are missing some episodes: hover over it to see which. To list them all: **Filtri e ordine → Dove → Con episodi mancanti** (filters, where, with missing episodes).
+
 ![Files of a series](screenshots/scheda-file.webp)
 
 ## 6. Watching an episode
@@ -125,11 +130,13 @@ In the player, use space (pause), the arrows (10 seconds back or forward) and F 
 
 ## 7. Renaming and moving files
 
-**Rinomina i file** (rename the files), in the details, adds the number and the Italian title of the episode. You see a preview, can correct every name and can undo the last renaming. An existing file is never replaced.
+**Rinomina i file** (rename the files), in the details, adds the number and the Italian title of the episode. You see a preview, can correct every name and can undo the last renaming. If you linked a single file to a different episode from the one in its name, it also suggests the right number. An existing file is never replaced.
+
+A recap or special without a number of its own takes an **R** after the number of the episode before it: `Series - 1x13R - The recap`. You can play it from the details, in its place among the episodes, but it does not count towards your progress.
 
 ![Renaming preview](screenshots/rinomina.webp)
 
-**Sposta sul NAS…** (move to the NAS) archives the watched episodes that are on the PC. You confirm the folder once per series; after that, if you wish, episodes watched in VLC move by themselves after 5 minutes. The app copies the file, checks that the copy is identical and only then puts the original in the Recycle Bin.
+**Sposta sul NAS…** (move to the NAS) archives the watched episodes that are on the PC. You confirm the folder once per series; after that, if you wish, episodes watched in VLC move by themselves after 5 minutes. The app copies the file, checks that the copy is identical and only then puts the original in the Recycle Bin. With **Sposta anche gli episodi non ancora visti** (also move the episodes not watched yet) they all go at once, so you can watch them away from home: they stay unwatched.
 
 ![Moving watched episodes](screenshots/sposta-sul-nas.webp)
 
@@ -184,7 +191,7 @@ This keeps the app always on and reachable from every device. The steps are for 
 3. Copy `nas/compose.yml` to `nas/compose.mio.yml` (ignored by git), replace address, domain and video folder, then paste it into **Container Station → Applications → Create**. If you do not need access from outside, remove the `https` service.
 4. Open the address of the app. To create the password you need the code written in the logs of the `anime-list-manager` container.
 
-To update: `npm run nas`, then restart the container.
+To update: `npm run nas`, then restart the container. If the configuration (`compose`) changes, a restart is not enough: paste it again in **Container Station → Applications → anime-list-manager → Recreate**.
 
 > After this, the list that counts is the one on the NAS. `npm run nas -- --dati` replaces it with the one on the PC: use it only to restore.
 
@@ -251,3 +258,29 @@ Every day the app copies the list to `dati/backup` and keeps the last 14 copies.
 | Voto, Note | Rating, Notes |
 | Salva, Annulla, Chiudi | Save, Undo or Cancel, Close |
 | Elimina dalla lista | Delete from the list |
+
+## 15. Films, TV series and other videos
+
+Next to the anime there is the **Altri video** (other videos) section: films, TV series, cartoons, shows, documentaries and home videos. State, rating, notes, friends and player work as for anime. These titles never go to AniList and have separate statistics.
+
+**Folders.** Besides the anime folder, the app can read other folders without ever changing them. List them in `ALM_ALTRI`: in `nas/compose.yml`, together with the volumes, if the app runs on a NAS; in `.env` if it runs on the PC. After changing the compose file, recreate the application in Container Station: a restart is not enough. If you use the helper, restart it after updating.
+
+**Adding what you already have.**
+
+1. In **Altri video** press **Abbina i file** (match the files), then **Cerca i dati** (look up the data). Italian title, cover and plot come from TMDB: you need the key, in the settings.
+2. In **Pronti** (ready) go through the list, untick what is wrong and press **Conferma** (confirm).
+3. In **Da controllare** (to check) tick the right suggestions; for the others press **Scegli** (choose) and search for the title.
+4. In **Senza dati** (no data) search yourself, or add the title using the file name.
+5. Anime found in these folders go to the anime list. **Più tardi** (later) and **Ignora** (ignore) set the others aside.
+
+New titles start as **Da guardare** (to watch). To mark the ones you have already seen: **Seleziona** (select), pick the titles, then **Completati** (completed) and **Applica** (apply). You can undo it.
+
+**Series.** One card holds all the seasons, with episodes numbered 1x01, 1x02. The red **!** shows missing episodes. New episodes in the same folder are linked automatically.
+
+**Versions.** If you have several files of a film, they stay on the same card: you choose which one to watch.
+
+**Editing by hand.** At the bottom of the card, **Modifica i dati** (edit the data) changes title, type, year, cover, plot and episodes per season. For something that is not among your files use **Aggiungi film o serie** (add film or series).
+
+**Home videos.** Videos in the `Amatoriali` folder, and in the folders listed in `ALM_PRIVATE`, appear with their file name and are never looked up online.
+
+**Formats.** Disc images (ISO) count as present but do not open from the app. AVI files open only in VLC.

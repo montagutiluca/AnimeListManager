@@ -22,6 +22,8 @@ const TRACCIATI = {
   matita: 'M4 20l1-4.5L16 4.5a1.8 1.8 0 0 1 2.5 0l1 1a1.8 1.8 0 0 1 0 2.5L8.5 19zM14 6.5l3.5 3.5',
   grafico: 'M4 20h16M7 20v-7M12 20V5M17 20v-10',
   campana: 'M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 21h4',
+  freccia: 'M6 9l6 6 6-6',
+  seleziona: 'M4 4h16v16H4zM8 12l3 3 5-6',
   spunta: 'M5 12.5l4.5 4.5L19 7.5',
   elimina: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5',
 }

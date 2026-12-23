@@ -30,7 +30,7 @@ function leggiNodi(db: DB): Map<number, Nodo> {
   const righe = db.prepare(`SELECT anilist_id AS anilistId, NULL AS animeId, titolo, romaji, formato, stato_uscita, episodi, anno, inizio, copertina, ignorato, relazioni
       FROM collegato
     UNION ALL SELECT a.anilist_id, a.id, ${TITOLO}, a.titolo_romaji, a.formato, a.stato_uscita, a.episodi, a.anno, a.inizio, a.copertina, 0, a.relazioni
-      FROM anime a`).all() as unknown as (Nodo & { relazioni: string })[]
+      FROM anime a WHERE a.tipo = 'anime'`).all() as unknown as (Nodo & { relazioni: string })[]
   // Gli anime della lista vengono dopo e sostituiscono l'eventuale copia tra i collegati.
   const nodi = new Map(righe.map(({ relazioni, ...n }) => [n.anilistId, { ...n, legami: legamiDi(relazioni) }]))
   // AniList a volte registra il legame in una sola direzione.
@@ -53,6 +53,7 @@ const pubblico = ({ legami: _l, ignorato: _i, inizio: _d, ...n }: Nodo) => n
 /** Tutte le voci della serie in ordine di uscita; vuoto se l'anime è da solo. */
 export function serieDi(db: DB, animeId: number) {
   const { anilist_id } = db.prepare('SELECT anilist_id FROM anime WHERE id = ?').get(animeId) as { anilist_id: number }
+  if (anilist_id < 0) return []
   const g = gruppo(leggiNodi(db), anilist_id)
   return g.length > 1 ? g.map(pubblico) : []
 }

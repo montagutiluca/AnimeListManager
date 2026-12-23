@@ -155,6 +155,8 @@ Come funziona:
 - Sono già selezionati solo i file senza titolo, quando il titolo italiano esiste. Chi ha già un titolo resta com'è, salvo scelta esplicita.
 - Cambia solo il nome, mai la cartella, e mai sopra un file esistente. Sottotitoli e file di accompagnamento con lo stesso nome cambiano insieme al video. Il collegamento all'anime resta.
 - Registro nella tabella `rinomina`: si annulla dall'ultima rinomina all'indietro. Film e file senza numero di episodio sono esclusi.
+- Rinumerazione (23/12/2026): un file collegato da solo a un episodio diverso da quello nel nome riceve la proposta con il numero giusto e il titolo che ha già, mai selezionata da sola. Vale anche per i nomi senza numero.
+- Riepiloghi (23/12/2026): `13R` nel nome = riepilogo o speciale dopo l'episodio 13. Si apre dalla scheda, ma resta fuori da avanzamento, conteggi, mancanti e spostamento (colonna `file.riepilogo`, vista `collegamento_tutti`).
 
 ### Stagioni con numerazione unica (20/12/2026)
 - Un gruppo di file numerato di seguito (Fairy Tail 1-277) si divide tra le stagioni seguendo i seguiti di AniList, anche se una stagione non è nella lista.
@@ -162,7 +164,9 @@ Come funziona:
 
 ### Sottocartelle ed episodi mancanti (20/12/2026)
 - "Dove guardarlo" ha un pulsante per ogni sottocartella che contiene episodi di quell'anime.
-- Gli episodi mancanti sono quelli assenti da tutti i luoghi, dal primo all'ultimo presente: quelli dopo l'ultimo file non contano.
+- Gli episodi mancanti sono quelli assenti da tutti i luoghi, dal primo all'ultimo presente: quelli dopo l'ultimo file contano solo se la serie è finita (`stato_uscita = FINISHED`).
+- Avviso (23/12/2026): per le serie finite un "!" rosso accanto a NAS o Locale, dove sta il grosso dei file (`mancano` in `/api/lista`), e il filtro "Con episodi mancanti".
+- File con più episodi (23/12/2026): `65-66`, `87-88-89`, `099+100`, solo numeri consecutivi e attaccati. Colonna `file.fino`; `collegamento` resta a una riga per file, è `righeAbbinate` a ripeterlo per ogni episodio. Visto fino in fondo, li segna tutti.
 
 ### Film e OAV dentro le cartelle delle stagioni (20/12/2026)
 - Un singolo file si può collegare a un anime dalla scheda o da "I tuoi file": vale più del collegamento del suo gruppo e lo si può togliere.
@@ -214,6 +218,7 @@ Provato su un QNAP ARM a 64 bit con 2 GB di memoria. Prova di Node 26 riuscita i
 
 **5.2 bis Spostamento sul NAS degli episodi visti** (completata il 22/12/2026)
 - Dalla scheda, "Sposta sul NAS…": la cartella viene proposta e si conferma una volta per serie; poi gli episodi visti in VLC si spostano da soli dopo 5 minuti, oppure si spostano a mano tutti quelli già visti.
+- Casella "Sposta anche gli episodi non ancora visti" (23/12/2026): vale per quella richiesta, non per lo spostamento automatico; gli episodi restano da vedere.
 - Ordine dei passaggi: file non in uso, copia con nome provvisorio (`.alm-….parziale`), confronto dell'impronta SHA-256, nome definitivo, Cestino di Windows. Mai sopra un file esistente. Annulla riporta il file sul PC e toglie la copia dal NAS.
 - Con più visioni in corso si aspetta la più indietro. I titoli ancora in inglese non si scrivono nel nome.
 - Codice: `server/archiviazione.ts` (regole e coda), `server/trasferimento.ts` (file), `web/Archivia.tsx`.
@@ -231,6 +236,16 @@ Provato su un QNAP ARM a 64 bit con 2 GB di memoria. Prova di Node 26 riuscita i
 - Le eliminazioni non passano da sole: si decide nella finestra AniList. Oltre 20 cambiamenti in arrivo insieme serve una conferma.
 - Tempi: modifiche dell'app entro un minuto, lettura di AniList ogni 15 minuti. Limite attuale di 30 richieste al minuto: il primo invio dura circa mezz'ora e riprende se interrotto.
 - Client ID 61241 (pubblico). Il gettone dura un anno, non si rinnova da solo e sta in `dati/anilist.json`, fuori dalle copie del database.
+
+### Altri video (costruita il 23/12/2026)
+
+- Sezione a parte per film, telefilm, cartoni, spettacoli, documentari e amatoriali (`anime.tipo`). La lista degli anime resta com'era. Mai su AniList; statistiche separate; Novità e stagioni mancanti valgono solo per gli anime.
+- Una scheda per serie, con le stagioni nella tabella `stagione_video`. Gli episodi hanno un conteggio unico (2x01 = 25): tutto ciò che valeva per gli anime continua a valere. Se cambia il numero di episodi di una stagione, l'avanzamento resta sullo stesso episodio.
+- Cartelle aggiuntive (`ALM_ALTRI`) in sola lettura, sia nel codice (`server/disco.ts`) sia nei volumi del contenitore. I percorsi iniziano con `@Nome/`. Rinomina e spostamento valgono solo per i file nella cartella principale e sul PC.
+- Abbinamenti proposti da TMDB e sempre confermati: "sicuro" solo se il titolo coincide e non ci sono omonimi altrettanto noti. L'animazione giapponese va tra gli anime.
+- Video personali (cartella `Amatoriali` e `ALM_PRIVATE`): mai cercati su internet.
+- Doppioni: una scheda con più versioni, nessun file cancellato. Gli ISO contano come presenti ma non si aprono.
+- Codice: `server/nomiVideo.ts` (nomi), `server/altri.ts` (abbinamento e schede), `server/stagioniVideo.ts` (numerazione), `web/Altri.tsx`.
 
 ## 8. Rischi
 
@@ -256,7 +271,7 @@ Provato su un QNAP ARM a 64 bit con 2 GB di memoria. Prova di Node 26 riuscita i
 - **Avvio:** l'app è sempre attiva sul NAS, su l'indirizzo scritto in `.env`; `Avvia.cmd` la apre nel browser. Senza NAS si usa `npm start`.
 - **Dati:** `dati/anime.db`; copie giornaliere in `dati/backup` (ultime 14).
 - **Dopo una modifica all'interfaccia:** `npm run build`. Verifiche: `npm test` e `npm run check`.
-- **Configurazione** (variabili d'ambiente, utili per il QNAP): `ALM_PORTA`, `ALM_HOST`, `ALM_HOST_AMMESSI`, `ALM_DATI`, `ALM_LOCALE` e `ALM_ARCHIVIO` (cartelle dei video), `ALM_VLC`. Cartelle viste dal PC, indirizzo del NAS e dominio stanno in `.env` (modello: `.env.example`).
+- **Configurazione** (variabili d'ambiente, utili per il QNAP): `ALM_PORTA`, `ALM_HOST`, `ALM_HOST_AMMESSI`, `ALM_DATI`, `ALM_LOCALE` e `ALM_ARCHIVIO` (cartelle dei video), `ALM_ALTRI` (altre cartelle, in sola lettura), `ALM_PRIVATE` (video personali), `ALM_VLC`. Cartelle viste dal PC, indirizzo del NAS e dominio stanno in `.env` (modello: `.env.example`).
 - **Impostazioni:** icona con i cursori in alto, per la chiave TMDB.
 - **File:** pulsante File in alto. Controlla le proposte, poi Conferma; ciò che non è anime si mette in Ignora.
 

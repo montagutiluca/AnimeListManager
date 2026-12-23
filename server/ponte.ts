@@ -2,7 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { sep } from 'node:path'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
-import { discoDiretto, RADICI_PC, type Disco, type Luogo } from './disco.ts'
+import { discoDiretto, inLettura, RADICI_PC, type Disco, type Luogo } from './disco.ts'
 import { ErroreDati } from './errori.ts'
 import type { Copia } from './trasferimento.ts'
 import type { Segnale, Segui } from './vlc.ts'
@@ -64,19 +64,20 @@ export function creaPonte(percorso: string) {
   }
 
   /** Il NAS legge da sé il proprio archivio; tutto il resto passa dal PC. */
-  function disco(archivio: string): Disco {
-    const qui = discoDiretto({ locale: '', archivio })
+  function disco(archivio: string, altre: Record<string, string> = {}): Disco {
+    const qui = discoDiretto({ locale: '', archivio }, undefined, undefined, undefined, altre)
     return {
       percorsi: RADICI_PC,
+      altre: qui.altre,
       diretto: (l, p) => (l === 'archivio' ? qui.diretto(l, p) : null),
-      leggi: async (l) => l === 'archivio' ? qui.leggi(l)
+      leggi: async (l, altra) => l === 'archivio' ? qui.leggi(l, altra)
         : (await chiedi<string[]>({ tipo: 'leggi', luogo: l }, 60).catch((e) => { throw collegato() ? e : new Error(PC_ASSENTE) })).map(daPc),
       cartella: (l, p) => l === 'archivio' ? qui.cartella(l, p) : chiedi({ tipo: 'cartella', luogo: l, percorso: p }),
       sposta: (l, da, a) => l === 'archivio' ? qui.sposta(l, da, a) : chiedi({ tipo: 'sposta', luogo: l, percorso: da, a }, 30),
       // Un aiutante non aggiornato apre il video, ma non lo segue.
       apri: async (l, p, come, segui) => (await chiedi<{ seguito?: boolean } | null>({ tipo: 'apri', luogo: l, percorso: p, come, segui }))?.seguito === true,
       // Copie lunghe: un film può richiedere parecchi minuti.
-      copia: (l, da, verso, a) => chiedi<Copia>({ tipo: 'copia', luogo: l, percorso: da, verso, a }, 45 * 60),
+      copia: (l, da, verso, a) => inLettura(da) || inLettura(a) ? Promise.reject(new ErroreDati('Film e telefilm sono in sola lettura', 403)) : chiedi<Copia>({ tipo: 'copia', luogo: l, percorso: da, verso, a }, 45 * 60),
       concludi: (l, a, impronta) => l === 'archivio' ? qui.concludi(l, a, impronta) : chiedi({ tipo: 'concludi', luogo: l, percorso: a, impronta }, 15 * 60),
       cestina: (p, { byte, modificato }) => chiedi({ tipo: 'cestina', luogo: 'locale', percorso: p, byte, modificato }, 120),
       elimina: (p, impronta) => qui.elimina(p, impronta),

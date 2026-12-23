@@ -4,7 +4,7 @@ import { canonico, dividiTitolo } from './nomi.ts'
 
 /** Titolo da mostrare, per le query in cui `a` è la tabella anime: italiano, poi inglese, poi romaji. */
 export const TITOLO = `COALESCE((SELECT COALESCE(t.scelto, t.titolo) FROM titolo_italiano t WHERE t.anime_id = a.id),
-  a.titolo_inglese, a.titolo_romaji, a.titolo)`
+  CASE WHEN a.tipo <> 'anime' THEN a.titolo END, a.titolo_inglese, a.titolo_romaji, a.titolo)`
 
 export interface Voce {
   id: number
@@ -119,7 +119,7 @@ export function cercaTitoli(db: DB, cerca: CercaPerId, pagine: CercaPagine = cer
 }
 
 async function cercaMancanti(db: DB, cerca: CercaPerId, pagine: CercaPagine) {
-  const righe = db.prepare(`SELECT a.anilist_id FROM anime a LEFT JOIN titolo_italiano t ON t.anime_id = a.id
+  const righe = db.prepare(`SELECT a.anilist_id FROM (SELECT * FROM anime WHERE tipo = 'anime') a LEFT JOIN titolo_italiano t ON t.anime_id = a.id
     WHERE t.anime_id IS NULL OR (t.titolo IS NULL AND t.cercato_il < ?)`).all(Date.now() - 30 * GIORNO) as { anilist_id: number }[]
   // A blocchi: se la rete cade, ciò che è già stato trovato resta salvato.
   for (let i = 0; i < righe.length; i += 100) {

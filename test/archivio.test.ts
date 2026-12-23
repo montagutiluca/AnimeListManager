@@ -191,7 +191,7 @@ test('scheda: una voce per sottocartella ed episodi mancanti, contando tutti i l
   for (const g of p.gruppi) await p.conferma(g)
   const { luoghi } = await p.chiama('GET', `/anime/${p.id[0].anime}`)
   const nas = luoghi.find((l: { luogo: string }) => l.luogo === 'archivio')
-  assert.deepEqual([nas.episodi, nas.assenti, nas.mancano], ['1-8', '3, 6-7', [3, 6, 7]])
+  assert.deepEqual([nas.episodi, nas.assenti, nas.mancano], ['1-8', '3, 6-7, 9-12', [3, 6, 7, 9, 10, 11, 12]], 'la serie è finita: mancano anche gli ultimi')
   assert.deepEqual(nas.cartelle.map((c: { nome: string; dentro: string; episodi: string }) => [c.nome, c.dentro, c.episodi]), [['01 - Inizio', '', '1-2'], ['HD', 'Altro', '4, 8']])
   const casa = luoghi.find((l: { luogo: string }) => l.luogo === 'locale')
   assert.deepEqual([casa.episodi, casa.assenti, casa.cartelle], ['5', '', []])
@@ -264,4 +264,28 @@ test('file convertiti: cambia solo l\'estensione, id e collegamento restano', as
   converti('Zeta/Zeta - 01.avi', '.mkv')
   writeFileSync(join(p.radici.archivio, 'Zeta/Zeta - 01.mp4'), '')
   assert.equal((await p.chiama('POST', `/file/${id}/apri`, { come: 'cartella' })).codice, 404)
+})
+
+test('file con più episodi: un file solo per tutti, senza falsi mancanti', async () => {
+  const leggi = (f: string) => { const l = leggiPercorso(f)!; return [l.episodio, l.fino] }
+  assert.deepEqual(leggi('Z/Zeta - 65-66 - Uno & Due.mp4'), [65, 66])
+  assert.deepEqual(leggi('Z/Zeta - 87-88-89 - Tre.mp4'), [87, 89])
+  assert.deepEqual(leggi('Z/Zeta - 6x099+100 - Due.mp4'), [99, 100])
+  assert.deepEqual(leggi('Z/Zeta - 1x02 - 3-400.mp4'), [2, 2])
+  assert.deepEqual(leggi('Z/Zeta - Movie 02 - 3D Bonds.mp4'), [2, 2])
+  assert.deepEqual(leggi('Z/Zeta - 05-07 - Salto.mp4'), [5, 5])
+  const p = await prepara({ archivio: ['Zeta/Zeta - 01.mp4', 'Zeta/Zeta - 02-03 - Due & Tre.mp4', 'Zeta/Zeta - 05.mp4'] }, [media(1, 'Zeta', 6)])
+  await p.conferma(p.gruppi[0])
+  assert.deepEqual([p.gruppi[0].episodi, p.gruppi[0].assenti], ['1-5', '4'])
+  const s = await p.chiama('GET', `/anime/${p.id[0].anime}`)
+  assert.deepEqual(s.file.map((f: { episodio: number; da: number; fino: number }) => [f.episodio, f.da, f.fino]), [[1, 1, 1], [2, 2, 3], [3, 2, 3], [5, 5, 5]])
+  assert.equal(s.file[1].id, s.file[2].id)
+  assert.deepEqual((await p.voce(0)).mancano, { luogo: 'archivio', quanti: 2, episodi: '4, 6' })
+})
+
+test('avviso episodi mancanti: solo per le serie finite', async () => {
+  const p = await prepara({ locale: [...serie('Eta/Eta - #.mp4', 3), ...serie('Iota/Iota - #.mp4', 3), ...serie('Teta/Teta - #.mp4', 3)] },
+    [media(1, 'Eta', 4), media(2, 'Iota', 4, { status: 'RELEASING' }), media(3, 'Teta', 3)])
+  for (const g of p.gruppi) await p.conferma(g)
+  assert.deepEqual([(await p.voce(0)).mancano, (await p.voce(1)).mancano, (await p.voce(2)).mancano], [{ luogo: 'locale', quanti: 1, episodi: '4' }, null, null])
 })

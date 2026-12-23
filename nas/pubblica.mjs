@@ -30,17 +30,29 @@ try {
   writeFileSync(join(app, 'caddy', 'Caddyfile'), readFileSync(join(radice, 'nas', 'Caddyfile'), 'utf8').replaceAll('esempio.ddns.net', process.env.ALM_DOMINIO ?? 'esempio.ddns.net'))
   esegui('npm ci --omit=dev --ignore-scripts --no-audit --no-fund', app)
   for (const c of ['dati', 'certificati']) mkdirSync(join(meta, c), { recursive: true })
-  // Robocopy rende la cartella del programma identica; i dati stanno in un'altra cartella. Sotto 8 è riuscito.
-  const r = spawnSync('robocopy', [app, join(meta, 'app'), '/MIR', '/R:2', '/W:2', '/NFL', '/NDL', '/NJH', '/NP'], { stdio: 'inherit' })
-  if (r.status === null || r.status >= 8) throw new Error('Copia del programma non riuscita')
+  // Robocopy rende la cartella identica; i dati stanno in un'altra cartella. Sotto 8 è riuscito.
+  const copia = (da, a, ...altro) => {
+    const r = spawnSync('robocopy', [da, a, '/MIR', '/MT:8', '/R:2', '/W:2', '/NFL', '/NDL', '/NJH', '/NP', ...altro], { stdio: 'inherit' })
+    if (r.status === null || r.status >= 8) throw new Error('Copia del programma non riuscita')
+  }
+  // Le librerie sono migliaia di file piccoli e cambiano di rado: si copiano solo se è diverso l'elenco, scritto a copia finita.
+  const elenco = readFileSync(join(app, 'package-lock.json'), 'utf8')
+  const segno = join(meta, 'app', 'librerie.txt')
+  const uguali = existsSync(segno) && readFileSync(segno, 'utf8') === elenco
+  if (!uguali) {
+    rmSync(segno, { force: true })
+    copia(join(app, 'node_modules'), join(meta, 'app', 'node_modules'))
+  }
+  copia(app, join(meta, 'app'), '/XD', 'node_modules', '/XF', 'librerie.txt')
+  if (!uguali) writeFileSync(segno, elenco)
 
   const db = join(meta, 'dati', 'anime.db')
   if (!existsSync(db) || process.argv.includes('--dati')) {
     if (existsSync(`${db}-wal`)) throw new Error('Il database sul NAS è in uso: ferma prima il contenitore')
     if (existsSync(db)) renameSync(db, `${db}.prima-${Date.now()}`)
-    const copia = join(tmp, 'anime.db')
-    await backup(new DatabaseSync(join(radice, 'dati', 'anime.db'), { readOnly: true }), copia)
-    copyFileSync(copia, db)
+    const lista = join(tmp, 'anime.db')
+    await backup(new DatabaseSync(join(radice, 'dati', 'anime.db'), { readOnly: true }), lista)
+    copyFileSync(lista, db)
     console.log('Lista copiata sul NAS.')
   }
   console.log('Fatto. Se il contenitore è già attivo, riavvialo.')

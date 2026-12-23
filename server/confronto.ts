@@ -25,7 +25,7 @@ interface Mia {
 function leggiMie(db: DB): Mia[] {
   const righe = db.prepare(`SELECT v.id, v.anime_id, a.mal_id AS malId, ${TITOLO} AS titolo, a.titolo AS originale, v.stato, v.episodio, v.voto, v.note,
     v.iniziata_il, v.finita_il, v.vista_il
-    FROM visione v JOIN anime a ON a.id = v.anime_id ORDER BY v.rewatch, v.id`).all() as unknown as (Mia & { anime_id: number })[]
+    FROM visione v JOIN anime a ON a.id = v.anime_id WHERE a.tipo = 'anime' ORDER BY v.rewatch, v.id`).all() as unknown as (Mia & { anime_id: number })[]
   const viste = new Set<number>()
   return righe.filter((r) => !viste.has(r.anime_id) && viste.add(r.anime_id))
 }

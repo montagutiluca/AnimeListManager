@@ -41,10 +41,12 @@ const conta = <T extends string | number>(voci: T[]) => {
 }
 const perQuantita = <T extends { nome: string | number; quanti: number }>(v: T[]) => v.sort((a, b) => b.quanti - a.quanti || String(a.nome).localeCompare(String(b.nome)))
 
-export function leggiStatistiche(db: DB) {
+/** Anime e altri video hanno statistiche separate. */
+export function leggiStatistiche(db: DB, altri = false) {
   const righe = db.prepare(`SELECT v.id, v.anime_id, v.stato, v.episodio, v.voto, v.rewatch, v.iniziata_il, v.finita_il, v.visto_anno,
-    ${TITOLO} AS titolo, a.titolo_romaji AS romaji, a.copertina, a.anno, a.formato, a.durata, a.generi FROM visione v JOIN anime a ON a.id = v.anime_id`).all() as unknown as Riga[]
-  const diario = db.prepare('SELECT visione_id, da, a, il FROM visto').all() as { visione_id: number; da: number; a: number; il: number }[]
+    ${TITOLO} AS titolo, a.titolo_romaji AS romaji, a.copertina, a.anno, a.formato, a.durata, a.generi FROM visione v JOIN anime a ON a.id = v.anime_id WHERE (a.tipo <> 'anime') = ?`).all(altri ? 1 : 0) as unknown as Riga[]
+  const sue = new Set(righe.map((v) => v.id))
+  const diario = (db.prepare('SELECT visione_id, da, a, il FROM visto').all() as { visione_id: number; da: number; a: number; il: number }[]).filter((d) => sue.has(d.visione_id))
   const amici = new Map<number, string[]>()
   for (const r of db.prepare('SELECT v.visione_id AS id, a.nome FROM visione_amico v JOIN amico a ON a.id = v.amico_id').all() as { id: number; nome: string }[]) {
     amici.set(r.id, [...(amici.get(r.id) ?? []), r.nome])

@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { chiama, orologio, type Visione } from './api.ts'
+import { chiama, orologio, sigla, tratto, unico, type Visione } from './api.ts'
 import { Icona } from './Icone.tsx'
 import { ANDROID, TELEFONO } from './schermo.ts'
 
-export interface Aperto { visione: number; file: number; episodio: number; inizio: number }
+export interface Aperto { visione: number; file: number; episodio: number; fino: number; inizio: number }
 
 /** Formati che nessun browser apre. */
 const SOLO_VLC = /\.(avi|wmv|ogm|ts)$/i
@@ -44,7 +44,9 @@ export function Lettore({ v, aperto, chiudi, visto, passaAVlc, avanti, messaggio
   const [impossibile, setImpossibile] = useState(false)
   const [finito, setFinito] = useState(false)
   const [punto, setPunto] = useState(aperto.inizio)
-  const titolo = `${v.anime.titolo}, episodio ${aperto.episodio}`
+  const quale = unico(v.anime) ? '' : !v.anime.stagioni ? `${aperto.fino > aperto.episodio ? 'Episodi' : 'Episodio'} ${tratto(aperto.episodio, aperto.fino)}`
+    : !Number.isInteger(aperto.episodio) ? 'Speciale' : aperto.fino > aperto.episodio ? `Episodi ${sigla(v.anime, aperto.episodio)}-${sigla(v.anime, aperto.fino)}` : `Episodio ${sigla(v.anime, aperto.episodio)}`
+  const titolo = quale ? `${v.anime.titolo}, ${quale.toLowerCase()}` : v.anime.titolo
   // Si aggiornano a ogni istante: non servono al disegno.
   const s = useRef({ mandato: 0, secondi: -1, segnato: false, conta: false, prima: 0, guardati: 0, riaperto: false })
 
@@ -124,7 +126,7 @@ export function Lettore({ v, aperto, chiudi, visto, passaAVlc, avanti, messaggio
   const pronto = () => {
     const e = video.current!
     if (punto > 0 && punto < e.duration - 5) { e.currentTime = punto; s.current.prima = punto }
-    if ('mediaSession' in navigator) navigator.mediaSession.metadata = new MediaMetadata({ title: `Episodio ${aperto.episodio}`, artist: v.anime.titolo, artwork: v.anime.copertina ? [{ src: v.anime.copertina }] : [] })
+    if ('mediaSession' in navigator) navigator.mediaSession.metadata = new MediaMetadata({ title: quale || v.anime.titolo, artist: v.anime.titolo, artwork: v.anime.copertina ? [{ src: v.anime.copertina }] : [] })
     e.focus()
     void e.play().catch(() => {})
   }
@@ -155,7 +157,7 @@ export function Lettore({ v, aperto, chiudi, visto, passaAVlc, avanti, messaggio
   return (
     <dialog ref={finestra} className="lettore" aria-label={titolo} onClose={chiudi}>
       <div className="testata">
-        <h2>{v.anime.titolo}<small>Episodio {aperto.episodio}{v.anime.episodi ? ` di ${v.anime.episodi}` : ''}</small></h2>
+        <h2>{v.anime.titolo}{quale && <small>{quale}{v.anime.episodi && !v.anime.stagioni ? ` di ${v.anime.episodi}` : ''}</small>}</h2>
         <button onClick={() => finestra.current?.close()}><Icona nome="chiudi" />Chiudi</button>
       </div>
       {!sorgente && !problema && <p role="status">Preparo il video…</p>}
@@ -168,7 +170,7 @@ export function Lettore({ v, aperto, chiudi, visto, passaAVlc, avanti, messaggio
       )}
       {problema && <p role="alert" className="errore">{problema}</p>}
       <div className="azioni">
-        {avanti && (finito || s.current.segnato) && <button className="primario" onClick={avanti}><Icona nome="play" piena />Episodio {aperto.episodio + 1}</button>}
+        {avanti && (finito || s.current.segnato) && <button className="primario" onClick={avanti}><Icona nome="play" piena />Episodio {sigla(v.anime, aperto.fino + 1)}</button>}
         {inVlc}
       </div>
       {!impossibile && sorgente && <p className="tenue">{!TELEFONO && 'Tasti: spazio per la pausa, frecce per andare avanti o indietro di 10 secondi, F per lo schermo intero. '}VLC serve per scegliere altre tracce audio o i sottotitoli dentro il file{!TELEFONO && ': apri il file che si scarica, su un computer con VLC installato'}.</p>}

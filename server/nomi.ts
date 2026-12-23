@@ -14,6 +14,10 @@ export interface Letto {
   stagione: number
   extra: boolean
   episodio: number | null
+  /** "13R": riepilogo o speciale da vedere dopo l'episodio 13, senza numero proprio. */
+  riepilogo: boolean
+  /** "65-66": ultimo episodio contenuto nello stesso file. Uguale a `episodio` se è uno solo. */
+  fino: number | null
 }
 
 const ROMANI: Record<string, number> = { II: 2, III: 3, IV: 4, V: 5, VI: 6 }
@@ -49,8 +53,8 @@ function leggiNome(s: string): Trovato | null {
     [/^(.*?)[\s-]*\b(oav|ova|specials?|movie|extra)\s*[-.]?\s*(\d{1,3})\b/i, (m) => ({ nome: `${m[1]} ${m[2]}`, episodio: +m[3], extra: true })],
     [/^(.*?)[\s-]*\b(?:ep|episodio|lesson)[\s.]*(\d{1,4})\b/i, (m) => ({ nome: m[1], episodio: +m[2] })],
     [/^(.*?)[\s-]*\bE(\d{2,4})\b/, (m) => ({ nome: m[1], episodio: +m[2] })],
-    [/^(.+?)\s*-\s*(\d{1,4})[a-c]?(?=\s*(?:[-–[.]|$))/, (m) => ({ nome: m[1], episodio: +m[2] })],
-    [/^(\d{1,4})[a-c]?\s*(?:\[\d+\]\s*)?[-.]/, (m) => ({ nome: '', episodio: +m[1] })],
+    [/^(.+?)\s*-\s*(\d{1,4})[a-cR]?(?=\s*(?:[-–[.]|$))/, (m) => ({ nome: m[1], episodio: +m[2] })],
+    [/^(\d{1,4})[a-cR]?\s*(?:\[\d+\]\s*)?[-.]/, (m) => ({ nome: '', episodio: +m[1] })],
     [/^(.+?)\s*-\s*(\d{2,4})\b/, (m) => ({ nome: m[1], episodio: +m[2] })],
     [/^(.*\D)(\d{2,4})\s*-/, (m) => ({ nome: m[1], episodio: +m[2] })],
     [/^(.+\D)(\d{1,3})$/, (m) => ({ nome: m[1], episodio: +m[2] })],
@@ -60,6 +64,18 @@ function leggiNome(s: string): Trovato | null {
     if (m) return { ...f(m), cifre: m.at(-1)!, fine: m[0].length }
   }
   return null
+}
+
+/** Numeri che proseguono subito dopo il primo, senza spazi: "65-66", "87-88-89", "099+100". Altrove è un titolo: "02 - 3-400". */
+function altriEpisodi(s: string, t: Trovato): { fino: number; fine: number } {
+  let fine = s.lastIndexOf(t.cifre!, t.fine! - 1) + t.cifre!.length
+  let fino = t.episodio
+  for (;;) {
+    const m = /^[-+&](?:E|ep\.?)?(\d{1,4})(?=[\s\-+&.[(\])]|$)/i.exec(s.slice(fine))
+    if (!m || Number(m[1]) !== fino + 1) return { fino, fine }
+    fino++
+    fine += m[0].length
+  }
 }
 
 const pulisci = (s: string) => s.replace(/[\s._-]+$/, '').replace(/^[\s._-]+/, '').replace(/\s+/g, ' ')
@@ -74,7 +90,8 @@ export function pezziNome(file: string) {
   const t = leggiNome(s)
   if (!t) return null
   const etichette: string[] = []
-  let resto = s.slice(t.fine)
+  const { fino, fine } = altriEpisodi(s, t)
+  let resto = s.slice(Math.max(t.fine!, fine))
   let intero = s
   for (const [nome, re] of ETICHETTE) {
     if (!re.test(intero)) continue
@@ -88,7 +105,8 @@ export function pezziNome(file: string) {
     serie: pulisci(t.nome), stagione: t.stagione ?? null, cifre: t.cifre!, etichette,
     titolo: /\p{L}{2}/u.test(titolo) ? titolo : '',
     intermedio: /^\.\d/.test(s.slice(t.fine)),
-    doppio: new RegExp(`^[\\s\\])]*[-+&_e,][\\s[(]*0*${t.episodio + 1}(?!\\d)`, 'i').test(s.slice(t.fine)),
+    fino,
+    doppio: fino > t.episodio || new RegExp(`^[\\s\\])]*[-+&_e,][\\s[(]*0*${t.episodio + 1}(?!\\d)`, 'i').test(s.slice(t.fine)),
   }
 }
 
@@ -103,7 +121,7 @@ export function leggiPercorso(percorso: string): Letto | null {
   const sotto = pezzi.slice(1)
   const t = leggiNome(file)
   const extra = Boolean(t?.extra) || sotto.some((p) => EXTRA.test(p)) || (!t && sotto.length === 0 && EXTRA.test(file))
-  if (!t) return { cartella, nome: pulisci(file), stagione: 1, extra, episodio: null }
+  if (!t) return { cartella, nome: pulisci(file), stagione: 1, extra, episodio: null, riepilogo: false, fino: null }
 
   let stagione = t.stagione
   for (const p of sotto) stagione ??= Number(STAGIONE.exec(p)?.[1] ?? (/^\d{1,2}$/.test(p) ? p : NaN)) || undefined
@@ -116,7 +134,7 @@ export function leggiPercorso(percorso: string): Letto | null {
   if (!nome || /^(oav|ova|specials?|movie|extra)$/i.test(nome)) {
     nome = [cartella, ...sotto.filter((p) => !STAGIONE.test(p) && !/^\d{1,2}$/.test(p))].join(' - ')
   }
-  return { cartella, nome, stagione, extra, episodio: t.episodio }
+  return { cartella, nome, stagione, extra, episodio: t.episodio, fino: altriEpisodi(file, t).fino, riepilogo: /\dR$/.test(file.slice(0, t.fine)) || /^R(?![\p{L}\p{N}])/u.test(file.slice(t.fine)) }
 }
 
 /** Forma confrontabile: senza accenti, spazi e segni, con le varianti di traslitterazione unificate. */

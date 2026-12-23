@@ -6,7 +6,7 @@ import { conNumero, sembraItaliano } from './titoli.ts'
 // ---------- Fonti ----------
 
 /** Richiesta all'API di TMDB; null se la pagina non esiste. */
-export type Chiedi = (percorso: string, lingua: string) => Promise<any>
+export type Chiedi = (percorso: string, lingua: string, altro?: Record<string, string>) => Promise<any>
 export interface Collegamento { tipo: 'tv' | 'movie'; id: number; stagione: number | null }
 export type Mappa = () => Promise<Map<number, Collegamento>>
 
@@ -15,9 +15,9 @@ const attendi = (ms: number) => new Promise((r) => setTimeout(r, ms))
 export function creaChiedi(chiave: string): Chiedi {
   // TMDB rilascia due credenziali: la "API Key" breve e il "Read Access Token", che è un JWT.
   const token = chiave.startsWith('eyJ')
-  return async (percorso, lingua) => {
+  return async (percorso, lingua, altro) => {
     for (let tentativo = 0; ; tentativo++) {
-      const r = await fetch(`https://api.themoviedb.org/3${percorso}?${new URLSearchParams({ language: lingua, ...(token ? {} : { api_key: chiave }) })}`, {
+      const r = await fetch(`https://api.themoviedb.org/3${percorso}?${new URLSearchParams({ language: lingua, ...altro, ...(token ? {} : { api_key: chiave }) })}`, {
         headers: { Accept: 'application/json', ...(token ? { Authorization: `Bearer ${chiave}` } : {}) },
         signal: AbortSignal.timeout(20_000),
       })
@@ -183,7 +183,7 @@ export function creaTesti(db: DB, o: { cerca?: CercaPerId; mappa?: Mappa; chiedi
   /** Cerca gli ID TMDB mancanti e completa le date di uscita degli anime salvati prima che servissero. */
   async function collega(animeId: number | null) {
     const righe = db.prepare(`SELECT a.id, a.anilist_id, a.inizio FROM anime a LEFT JOIN tmdb t ON t.anime_id = a.id
-      WHERE (? IS NULL OR a.id = ?) AND (COALESCE(t.mappato_il, 0) = 0 OR (t.tmdb_id IS NULL AND t.mappato_il < ?))`)
+      WHERE a.tipo = 'anime' AND (? IS NULL OR a.id = ?) AND (COALESCE(t.mappato_il, 0) = 0 OR (t.tmdb_id IS NULL AND t.mappato_il < ?))`)
       .all(animeId, animeId, Date.now() - 30 * GIORNO) as { id: number; anilist_id: number; inizio: string | null }[]
     if (!righe.length) return
     const senzaData = righe.filter((r) => !r.inizio).map((r) => r.anilist_id)
@@ -237,7 +237,7 @@ export function creaTesti(db: DB, o: { cerca?: CercaPerId; mappa?: Mappa; chiedi
   }
 
   const SELEZIONE = `SELECT a.id, t.tipo, t.tmdb_id, t.stagione, t.primo, t.manuale, a.episodi, a.inizio, a.fine, a.relazioni, a.titolo_romaji, a.titolo_inglese
-    FROM tmdb t JOIN anime a ON a.id = t.anime_id WHERE t.tmdb_id IS NOT NULL`
+    FROM tmdb t JOIN anime a ON a.id = t.anime_id WHERE a.tipo = 'anime' AND t.tmdb_id IS NOT NULL`
 
   let coda: Promise<void> = Promise.resolve()
   async function aggiornaDavvero() {

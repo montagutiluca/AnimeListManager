@@ -1,6 +1,7 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import { STATI, chiama, infoBreve, nomeLuogo, nomeStato, orologio, tempo, type Amico, type Automatico, type Spostato, type Stato, type Visione } from './api.ts'
+import { STATI, chiama, TIPI, altro, infoAnime, nomeEpisodi, nomeLuogo, nomeStato, nomeTipo, orologio, sigla, unico, tempo, type Amico, type Automatico, type Spostato, type Stato, type Tipo, type Visione } from './api.ts'
 import { Aggiungi, Amici, Scheda } from './Pannelli.tsx'
+import { AbbinaAltri, AggiungiAltro, Selezione } from './Altri.tsx'
 import { Archivio } from './Archivio.tsx'
 import { Stagioni } from './Stagioni.tsx'
 import { Impostazioni } from './Impostazioni.tsx'
@@ -17,7 +18,8 @@ const ORDINI = { recenti: 'Visti di recente', novita: 'Novità', meno: 'Meno epi
 type Ordine = keyof typeof ORDINI
 const VISTE = { lista: 'Vista lista', griglia: 'Vista griglia', compatta: 'Vista griglia compatta' }
 type Vista = keyof typeof VISTE
-type Filtri = { stato: Stato | 'tutti'; q: string; con: string; genere: string; dove: string; ordine: Ordine; vista: Vista }
+type Sezione = 'anime' | 'altri'
+type Filtri = { sezione: Sezione; tipo: Tipo | ''; cartella: string; stato: Stato | 'tutti'; q: string; con: string; genere: string; dove: string; ordine: Ordine; vista: Vista }
 type Pannello = { tipo: 'scheda'; id: number } | { tipo: 'aggiungi' | 'amici' | 'confronta' | 'file' | 'stagioni' | 'impostazioni' | 'novita' | 'statistiche' | 'anilist' } | null
 type Azione = { nome: string; fn: () => void }
 /** `resta`: non sparisce da solo, aspetta una risposta. */
@@ -39,16 +41,22 @@ function aggiornaPagina(nuova: string | null) {
 
 const normalizza = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 
+/** Le due sezioni ricordano ciascuna il proprio stato e il proprio ordine. */
+const chiave = (k: string, s: Sezione) => (s === 'altri' && k !== 'vista' ? `${k}-altri` : k)
+
 /* Filtri e pannello aperto stanno nell'indirizzo: ricaricando si ritrovano, e Indietro chiude il pannello. */
 function leggiFiltri(): Filtri {
   const p = new URLSearchParams(location.search)
+  const sezione: Sezione = p.get('sezione') === 'altri' ? 'altri' : 'anime'
   const uno = <T extends string>(k: string, ammessi: readonly T[], altrimenti: T) => {
-    const v = (p.get(k) ?? localStorage.getItem(k)) as T
+    const v = (p.get(k) ?? localStorage.getItem(chiave(k, sezione))) as T
     return ammessi.includes(v) ? v : altrimenti
   }
+  const tipo = p.get('tipo')
   return {
-    stato: uno('stato', [...STATI.map((s) => s.id), 'tutti'] as const, 'in_corso'),
-    ordine: uno('ordine', Object.keys(ORDINI) as Ordine[], 'recenti'),
+    sezione, tipo: TIPI.find((t) => t.id === tipo)?.id ?? '', cartella: p.get('cartella') ?? '',
+    stato: uno('stato', [...STATI.map((s) => s.id), 'tutti'] as const, sezione === 'altri' ? 'tutti' : 'in_corso'),
+    ordine: uno('ordine', Object.keys(ORDINI) as Ordine[], sezione === 'altri' ? 'titolo' : 'recenti'),
     vista: uno('vista', Object.keys(VISTE) as Vista[], 'lista'),
     q: p.get('q') ?? '', con: p.get('con') ?? '', genere: p.get('genere') ?? '', dove: p.get('dove') ?? '',
   }
@@ -65,7 +73,11 @@ function indirizzo(modifiche: Record<string, string | null>) {
 }
 
 export function App() {
-  const [visioni, setVisioni] = useState<Visione[] | null>(null)
+  /** Anime e altri video insieme. */
+  const [tutte, setTutte] = useState<Visione[] | null>(null)
+  /** Il server sa gestire gli altri video: falso finché non viene riavviato. */
+  const [conAltri, setConAltri] = useState(false)
+  const [scelte, setScelte] = useState<Set<number> | null>(null)
   const [amici, setAmici] = useState<Amico[]>([])
   const [filtri, setFiltri] = useState(leggiFiltri)
   const [pannello, setPannello] = useState(leggiPannello)
@@ -82,25 +94,28 @@ export function App() {
   // Valori fissati quando si cambia vista: dopo un +1 la riga resta sotto il puntatore.
   const [fermi, setFermi] = useState(new Map<number, { vista: number; restano: number; nuovo: number }>())
   const ricerca = useRef<HTMLInputElement>(null)
-  const { stato, con, genere, dove, ordine, vista } = filtri
+  const { stato, con, genere, dove, ordine, vista, tipo, cartella } = filtri
+  const inAltri = conAltri && filtri.sezione === 'altri'
+  const visioni = useMemo(() => tutte?.filter((v) => altro(v.anime) === inAltri) ?? null, [tutte, inAltri])
   const q = useDeferredValue(filtri.q)
 
   const carica = useCallback(async () => {
     letta.current = Date.now()
     try {
-      const d = await chiama<{ visioni: Visione[]; amici: Amico[]; automatico: Automatico | null; spostato: Spostato | null; anilist: string | null; pagina: string | null }>('GET', '/lista')
+      const d = await chiama<{ visioni: Visione[]; amici: Amico[]; automatico: Automatico | null; spostato: Spostato | null; anilist: string | null; pagina: string | null; altri?: boolean }>('GET', '/lista')
       aggiornaPagina(d.pagina)
       setAutomatico(d.automatico)
       setSpostato(d.spostato)
       setAnilist(d.anilist)
-      setVisioni(d.visioni)
+      setTutte(d.visioni)
+      setConAltri(d.altri === true)
       setAmici(d.amici)
       setGuasto('')
     } catch (e) { setGuasto((e as Error).message) }
   }, [])
 
   useEffect(() => { void carica() }, [carica])
-  const caricata = visioni !== null
+  const caricata = tutte !== null
   // L'app può restare aperta per giorni: le novità arrivano senza ricaricare la pagina.
   useEffect(() => {
     // Tornando da VLC la pagina riprende solo il fuoco, senza essere stata nascosta.
@@ -113,7 +128,7 @@ export function App() {
     addEventListener('focus', tornato)
     return () => { clearInterval(t); clearTimeout(poi); removeEventListener('focus', tornato); document.removeEventListener('visibilitychange', rileggi) }
   }, [carica])
-  useEffect(() => { setFermi(new Map(visioni?.map((v) => [v.id, { vista: v.vista_il ?? 0, restano: restano(v), nuovo: v.nuovo?.uscito_il ?? 0 }]))) }, [stato, ordine, caricata])
+  useEffect(() => { setFermi(new Map(visioni?.map((v) => [v.id, { vista: v.vista_il ?? 0, restano: restano(v), nuovo: v.nuovo?.uscito_il ?? 0 }]))) }, [stato, ordine, caricata, inAltri])
   useEffect(() => {
     if (!avviso || avviso.errore || avviso.resta) return
     const t = setTimeout(() => setAvviso(null), avviso.azione ? 8000 : 4000)
@@ -121,7 +136,7 @@ export function App() {
   }, [avviso])
   useEffect(() => {
     // Il tasto Indietro del telefono chiude prima il video, poi la scheda.
-    const indietro = () => { setPannello(leggiPannello()); if (!history.state?.lettore) setLettore(null) }
+    const indietro = () => { setPannello(leggiPannello()); setFiltri(leggiFiltri()); setScelte(null); if (!history.state?.lettore) setLettore(null) }
     const tasti = (e: KeyboardEvent) => {
       const scrive = (e.target as HTMLElement).closest('input, textarea, select, dialog')
       if (e.key === '/' && !scrive && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -137,8 +152,17 @@ export function App() {
   const filtra = (m: Partial<Filtri>) => {
     setFiltri({ ...filtri, ...m })
     history.replaceState(history.state, '', indirizzo(m))
-    for (const k of ['stato', 'ordine', 'vista'] as const) if (m[k]) localStorage.setItem(k, m[k])
+    for (const k of ['stato', 'ordine', 'vista'] as const) if (m[k]) localStorage.setItem(chiave(k, filtri.sezione), m[k])
     if (m.stato) scrollTo({ top: 0 })
+  }
+  /** Cambiare sezione è come cambiare pagina: Indietro riporta alla precedente. */
+  const vaiA = (sezione: Sezione) => {
+    if (sezione === filtri.sezione) return
+    history.pushState(null, '', sezione === 'altri' ? '?sezione=altri' : '?')
+    setFiltri(leggiFiltri())
+    setScelte(null)
+    setAvviso(null)
+    scrollTo({ top: 0 })
   }
   const apri = (p: NonNullable<Pannello>) => {
     const url = indirizzo({ apri: p.tipo === 'scheda' ? String(p.id) : p.tipo })
@@ -161,8 +185,10 @@ export function App() {
       (!cercato || [v.anime.titolo, v.anime.originale, v.anime.romaji, v.anime.inglese].some((t) => t && normalizza(t).includes(cercato))) &&
       (!con || (con === 'solo' ? !v.amici.length : v.amici.includes(Number(con)))) &&
       (!genere || v.anime.generi.includes(genere)) &&
-      (!dove || (dove === 'nessuno' ? !v.luoghi.length : dove === 'web' ? v.link.length > 0 : v.luoghi.some((l) => l === dove))))
-  }, [visioni, q, con, genere, dove])
+      (!cartella || (v.cartelle ?? []).includes(cartella)) &&
+      (!dove || (dove === 'nessuno' ? !v.luoghi.length : dove === 'mancano' ? Boolean(v.mancano) : dove === 'web' ? v.link.length > 0 : v.luoghi.some((l) => l === dove))))
+  }, [visioni, q, con, genere, dove, cartella])
+  const delTipo = useMemo(() => (tipo && inAltri ? filtrate.filter((v) => v.anime.tipo === tipo) : filtrate), [filtrate, tipo, inAltri])
 
   const mostrate = useMemo(() => {
     const perTitolo = (a: Visione, b: Visione) => a.anime.titolo.localeCompare(b.anime.titolo, 'it', { numeric: true })
@@ -176,12 +202,13 @@ export function App() {
       voto: (a, b) => (b.voto ?? 0) - (a.voto ?? 0),
       anno: (a, b) => (b.anime.anno ?? 0) - (a.anime.anno ?? 0),
     }
-    return filtrate.filter((v) => stato === 'tutti' || v.stato === stato).sort((a, b) => confronto[ordine](a, b) || perTitolo(a, b))
-  }, [filtrate, stato, ordine, fermi])
+    return delTipo.filter((v) => stato === 'tutti' || v.stato === stato).sort((a, b) => confronto[ordine](a, b) || perTitolo(a, b))
+  }, [delTipo, stato, ordine, fermi])
 
   const generi = useMemo(() => [...new Set((visioni ?? []).flatMap((v) => v.anime.generi))].sort(), [visioni])
+  const cartelle = useMemo(() => (inAltri ? [...new Set((visioni ?? []).flatMap((v) => v.cartelle ?? []))].sort((a, b) => a.localeCompare(b, 'it')) : []), [visioni, inAltri])
   const nomi = useMemo(() => new Map(amici.map((a) => [a.id, a.nome])), [amici])
-  const aperta = pannello?.tipo === 'scheda' ? visioni?.find((v) => v.id === pannello.id) : undefined
+  const aperta = pannello?.tipo === 'scheda' ? tutte?.find((v) => v.id === pannello.id) : undefined
 
   const prova = async (fn: () => Promise<void>) => {
     try { await fn() } catch (e) { setAvviso({ testo: (e as Error).message, errore: true }) }
@@ -190,7 +217,7 @@ export function App() {
     await chiama('POST', `/visioni/${v.id}/avanza`, { delta: 1 })
     const ultimo = v.anime.episodi !== null && v.episodio + 1 >= v.anime.episodi
     setAvviso({
-      testo: ultimo ? `${v.anime.titolo}: completato` : `${v.anime.titolo}: visto l'episodio ${v.episodio + 1}`,
+      testo: ultimo ? `${v.anime.titolo}: completato` : `${v.anime.titolo}: visto ${nomeEpisodi(v.anime, v.episodio + 1)}`,
       azione: { nome: 'Annulla', fn: () => rimetti(v, v) },
     })
     await carica()
@@ -200,19 +227,32 @@ export function App() {
     setAvviso({ testo: `${v.anime.titolo}: avanzamento annullato` })
     await carica()
   })
+  /** Stato di molti titoli insieme, con Annulla. */
+  const segnaInsieme = (nuovo: Stato) => prova(async () => {
+    const ids = [...scelte ?? []]
+    const { prima } = await chiama<{ prima: object[] }>('PATCH', '/visioni', { visioni: ids, stato: nuovo })
+    setScelte(null)
+    await carica()
+    setAvviso({
+      testo: `${ids.length === 1 ? '1 titolo segnato' : `${ids.length} titoli segnati`} come ${nomeStato(nuovo).toLowerCase()}`, resta: true,
+      azione: { nome: 'Annulla', fn: () => void prova(async () => { await chiama('PUT', '/visioni/posizioni', { visioni: prima }); setAvviso({ testo: 'Tutto come prima' }); await carica() }) },
+      altra: { nome: 'Chiudi', fn: () => setAvviso(null) },
+    })
+  })
+  const tocca = (id: number) => setScelte((s) => { const x = new Set(s); if (!x.delete(id)) x.add(id); return x })
   const sulWeb = (v: Visione, episodio: number) => {
     if (v.stato !== 'completato' && episodio === v.episodio + 1) localStorage.setItem(APERTO, JSON.stringify({ visione: v.id, episodio, il: Date.now() }))
   }
   // A ogni rilettura: prima ciò che è stato segnato da solo, poi la domanda sull'episodio aperto da un sito.
   useEffect(() => {
-    if (!visioni || document.hidden) return
+    if (!tutte || document.hidden) return
     if (automatico && localStorage.getItem('automatico') !== String(automatico.il)) {
       localStorage.setItem('automatico', String(automatico.il))
-      const v = visioni.find((x) => x.id === automatico.visione)
+      const v = tutte.find((x) => x.id === automatico.visione)
       // Se nel frattempo l'avanzamento è cambiato, annullare rimetterebbe una posizione vecchia.
       if (v?.episodio === automatico.episodio) {
         setAvviso({
-          testo: `${v.anime.titolo}: ${v.stato === 'completato' ? 'completato' : `visto l'episodio ${v.episodio}`}`, resta: true,
+          testo: `${v.anime.titolo}: ${v.stato === 'completato' ? 'completato' : `visto ${nomeEpisodi(v.anime, v.episodio)}`}`, resta: true,
           azione: { nome: 'Annulla', fn: () => rimetti(v, automatico.prima) }, altra: { nome: 'Chiudi', fn: () => setAvviso(null) },
         })
         return
@@ -233,21 +273,22 @@ export function App() {
     }
     const a = leggiAperto()
     if (!a) return
-    const v = visioni.find((x) => x.id === a.visione)
+    const v = tutte.find((x) => x.id === a.visione)
     if (!v || v.stato === 'completato' || a.episodio !== v.episodio + 1 || Date.now() - a.il > ENTRO) return localStorage.removeItem(APERTO)
     if (Date.now() - a.il < DOPO) return
     setAvviso({
-      testo: `Hai visto l'episodio ${a.episodio} di ${v.anime.titolo}?`, resta: true,
+      testo: unico(v.anime) ? `Hai visto ${v.anime.titolo}?` : `Hai visto ${nomeEpisodi(v.anime, a.episodio)} di ${v.anime.titolo}?`, resta: true,
       azione: { nome: 'Sì', fn: () => { localStorage.removeItem(APERTO); void avanza(v) } },
       altra: { nome: 'No', fn: () => { localStorage.removeItem(APERTO); setAvviso(null) } },
     })
-  }, [visioni, automatico, spostato])
+  }, [tutte, automatico, spostato])
   const apriLettore = (v: Visione, file: number, episodio: number) => {
     const prossimo = episodio === v.episodio + 1 && v.stato !== 'completato'
+    const fino = prossimo ? v.prossimo?.fino ?? episodio : episodio
     if (!history.state?.lettore) history.pushState({ ...history.state, lettore: true }, '', location.search || '?')
     setAvviso(null)
     // Si riprende qualche secondo prima, come in VLC.
-    setLettore({ visione: v.id, file, episodio, inizio: prossimo && v.ripresa ? Math.max(0, v.ripresa.secondi - 5) : 0 })
+    setLettore({ visione: v.id, file, episodio, fino, inizio: prossimo && v.ripresa ? Math.max(0, v.ripresa.secondi - 5) : 0 })
   }
   const chiudiLettore = useCallback(() => {
     if (history.state?.lettore) history.back()
@@ -264,22 +305,23 @@ export function App() {
       testo: `${pc.nome ?? 'Il PC di casa'} è spento, oppure l'aiutante è chiuso`, errore: true,
       azione: { nome: 'Guarda nel browser', fn: () => apriLettore(v, nas, episodio) },
     })
-    setAvviso({ testo: `Apro l'episodio ${episodio} di ${v.anime.titolo}…` })
+    setAvviso({ testo: unico(v.anime) ? `Apro ${v.anime.titolo}…` : `Apro ${nomeEpisodi(v.anime, episodio)} di ${v.anime.titolo}…` })
     const prossimo = episodio === v.episodio + 1 && v.stato !== 'completato'
     const { seguito } = await chiama<{ seguito: boolean }>('POST', `/file/${file}/apri`, { come: 'video', ...(prossimo && { visione: v.id, episodio }) })
     setAvviso({
-      testo: `${v.anime.titolo}: episodio ${episodio} aperto in VLC${seguito ? '. Si segna visto da solo verso la fine' : ''}`,
+      testo: `${v.anime.titolo}${unico(v.anime) ? '' : `: episodio ${sigla(v.anime, episodio)}`} aperto in VLC${seguito ? '. Si segna visto da solo verso la fine' : ''}`,
       azione: !seguito && episodio === v.episodio + 1 ? { nome: 'Segna visto', fn: () => avanza(v) } : undefined,
     })
   })
 
-  const nuovi = visioni?.filter((v) => v.nuovo).length ?? 0
-  const attivi = Boolean(filtri.q || con || genere || dove)
-  const scelti = [con, genere, dove].filter(Boolean).length
-  const azzera = () => filtra({ q: '', con: '', genere: '', dove: '' })
+  const nuovi = tutte?.filter((v) => v.nuovo).length ?? 0
+  const attivi = Boolean(filtri.q || con || genere || dove || cartella || (inAltri && tipo))
+  const scelti = [con, genere, dove, cartella].filter(Boolean).length
+  const azzera = () => filtra({ q: '', con: '', genere: '', dove: '', cartella: '', tipo: '' })
+  const trovati = (n: number) => (inAltri ? n === 1 ? '1 titolo trovato' : `${n} titoli trovati` : n === 1 ? '1 anime trovato' : `${n} anime trovati`)
 
   // Con una finestra aperta la pagina sotto non si può toccare: in Novità e nella scheda il messaggio, con Annulla, sta dentro la finestra.
-  const inVisione = lettore ? visioni?.find((v) => v.id === lettore.visione) : undefined
+  const inVisione = lettore ? tutte?.find((v) => v.id === lettore.visione) : undefined
   const messaggio = (
     <div className={`avviso ${avviso?.errore ? 'errore' : ''}`} role="status">
       {avviso && <>
@@ -299,24 +341,42 @@ export function App() {
         <nav aria-label="Azioni">
           <Tema />
           <button className="tema" title="Impostazioni" aria-label="Impostazioni" onClick={() => apri({ tipo: 'impostazioni' })}><Icona nome="impostazioni" /></button>
-          <button aria-label={nuovi ? `Novità: ${nuovi === 1 ? '1 nuovo episodio' : `${nuovi} nuovi episodi`}` : 'Novità'} onClick={() => apri({ tipo: 'novita' })}>
+          {!inAltri && <button aria-label={nuovi ? `Novità: ${nuovi === 1 ? '1 nuovo episodio' : `${nuovi} nuovi episodi`}` : 'Novità'} onClick={() => apri({ tipo: 'novita' })}>
             <Icona nome="campana" />Novità{nuovi > 0 && <span className="conta">{nuovi}</span>}
-          </button>
+          </button>}
           <button onClick={() => apri({ tipo: 'amici' })}><Icona nome="amici" />Amici</button>
-          <button onClick={() => apri({ tipo: 'file' })}><Icona nome="cartella" />File</button>
-          <button onClick={() => apri({ tipo: 'stagioni' })}><Icona nome="stagioni" />Stagioni</button>
+          <button onClick={() => apri({ tipo: 'file' })}><Icona nome="cartella" />{inAltri ? 'Abbina i file' : 'File'}</button>
+          {!inAltri && <button onClick={() => apri({ tipo: 'stagioni' })}><Icona nome="stagioni" />Stagioni</button>}
           <button onClick={() => apri({ tipo: 'statistiche' })}><Icona nome="grafico" />Statistiche</button>
-          <button onClick={() => apri({ tipo: 'confronta' })}><Icona nome="confronta" />Confronta</button>
-          <button className="primario" onClick={() => apri({ tipo: 'aggiungi' })}><Icona nome="piu" />Aggiungi anime</button>
+          {!inAltri && <button onClick={() => apri({ tipo: 'confronta' })}><Icona nome="confronta" />Confronta</button>}
+          <button className="primario" onClick={() => apri({ tipo: 'aggiungi' })}><Icona nome="piu" />{inAltri ? 'Aggiungi film o serie' : 'Aggiungi anime'}</button>
         </nav>
       </header>
 
-      {anilist && <p className="fascia" role="status"><span>{anilist}.</span><button onClick={() => apri({ tipo: 'anilist' })}>Apri AniList</button></p>}
+      {conAltri && (
+        <nav className="sezioni" aria-label="Sezioni">
+          {([['anime', 'Anime'], ['altri', 'Altri video']] as const).map(([s, nome]) => (
+            <a key={s} href={s === 'altri' ? '?sezione=altri' : '?'} aria-current={(s === 'altri') === inAltri ? 'page' : undefined}
+              onClick={(e) => { if (e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); vaiA(s) }}>{nome}</a>
+          ))}
+        </nav>
+      )}
+      {!inAltri && anilist && <p className="fascia" role="status"><span>{anilist}.</span><button onClick={() => apri({ tipo: 'anilist' })}>Apri AniList</button></p>}
+      {inAltri && caricata && visioni!.length > 0 && (
+        <div className="stati tipi" role="group" aria-label="Tipo">
+          {[{ id: '' as const, nome: 'Tutti i tipi' }, ...TIPI].map((t) => {
+            const n = t.id ? filtrate.filter((v) => v.anime.tipo === t.id).length : filtrate.length
+            return (t.id === tipo || !t.id || visioni!.some((v) => v.anime.tipo === t.id)) && (
+              <button key={t.id} aria-pressed={tipo === t.id} onClick={() => filtra({ tipo: t.id })}>{t.nome} <span>{n}</span></button>
+            )
+          })}
+        </div>
+      )}
       <div className="barra">
         <div className="stati" role="group" aria-label="Stato">
           {[...STATI, { id: 'tutti' as const, nome: 'Tutti' }].map((s) => (
             <button key={s.id} aria-pressed={stato === s.id} onClick={() => filtra({ stato: s.id })}>
-              {s.nome} <span>{s.id === 'tutti' ? filtrate.length : filtrate.filter((v) => v.stato === s.id).length}</span>
+              {s.nome} <span>{s.id === 'tutti' ? delTipo.length : delTipo.filter((v) => v.stato === s.id).length}</span>
             </button>
           ))}
         </div>
@@ -343,18 +403,25 @@ export function App() {
               {generi.map((g) => <option key={g}>{g}</option>)}
             </select>
           </label>
+          {cartelle.length > 1 && <label><span>Cartella</span>
+            <select data-attivo={Boolean(cartella)} value={cartella} onChange={(e) => filtra({ cartella: e.target.value })}>
+              <option value="">Tutte</option>
+              {cartelle.map((c) => <option key={c}>{c}</option>)}
+            </select>
+          </label>}
           <label><span>Dove</span>
             <select data-attivo={Boolean(dove)} value={dove} onChange={(e) => filtra({ dove: e.target.value })}>
               <option value="">Ovunque</option>
               <option value="locale">In locale</option>
               <option value="archivio">Sul NAS</option>
-              <option value="web">Con link web</option>
+              {!inAltri && <option value="web">Con link web</option>}
               <option value="nessuno">Senza file</option>
+              <option value="mancano">Con episodi mancanti</option>
             </select>
           </label>
           <label><span>Ordina per</span>
             <select value={ordine} onChange={(e) => filtra({ ordine: e.target.value as Ordine })}>
-              {Object.entries(ORDINI).map(([k, n]) => <option key={k} value={k}>{n}</option>)}
+              {Object.entries(ORDINI).filter(([k]) => !inAltri || k !== 'novita').map(([k, n]) => <option key={k} value={k}>{n}</option>)}
             </select>
           </label>
           <div className="viste" role="group" aria-label="Vista">
@@ -362,10 +429,11 @@ export function App() {
               <button key={x} aria-pressed={vista === x} aria-label={VISTE[x]} title={VISTE[x]} onClick={() => filtra({ vista: x })}><Icona nome={x} /></button>
             ))}
           </div>
+          {inAltri && mostrate.length > 0 && !scelte && <button className="scegli-molti" title="Seleziona più titoli" aria-label="Seleziona più titoli" onClick={() => setScelte(new Set())}><Icona nome="seleziona" />Seleziona</button>}
         </div>
         {attivi && caricata && (
           <p className="esito">
-            <span role="status">{mostrate.length === 1 ? '1 anime trovato' : `${mostrate.length} anime trovati`}</span>
+            <span role="status">{trovati(mostrate.length)}</span>
             <button className="collegamento" onClick={azzera}>Azzera i filtri</button>
           </p>
         )}
@@ -382,6 +450,12 @@ export function App() {
           <div className="lista" role="status" aria-label="Caricamento della lista">
             {Array.from({ length: 8 }, (_, i) => <div key={i} className="attesa"><i /><span><b /><b /></span></div>)}
           </div>
+        ) : visioni.length === 0 && inAltri ? (
+          <div className="vuoto">
+            <img src="/zibellino.svg" alt="" />
+            <p>Qui vanno film, telefilm, cartoni, spettacoli e video personali. Abbina i file delle tue cartelle, oppure aggiungi un titolo.</p>
+            <button className="primario" onClick={() => apri({ tipo: 'file' })}>Abbina i file</button>
+          </div>
         ) : visioni.length === 0 ? (
           <div className="vuoto">
             <img src="/zibellino.svg" alt="" />
@@ -390,23 +464,24 @@ export function App() {
           </div>
         ) : mostrate.length === 0 ? (
           <div className="vuoto">
-            <p>{attivi ? 'Nessun anime corrisponde ai filtri in questo stato.' : 'Nessun anime in questo stato.'}</p>
-            {attivi && filtrate.length > 0 && stato !== 'tutti' && (
-              <button onClick={() => filtra({ stato: 'tutti' })}>Cerca in tutti gli stati ({filtrate.length})</button>
+            <p>{`Nessun ${inAltri ? 'titolo' : 'anime'} ${attivi ? 'corrisponde ai filtri in questo stato.' : 'in questo stato.'}`}</p>
+            {attivi && delTipo.length > 0 && stato !== 'tutti' && (
+              <button onClick={() => filtra({ stato: 'tutti' })}>Cerca in tutti gli stati ({delTipo.length})</button>
             )}
             {attivi && <button onClick={azzera}>Azzera i filtri</button>}
           </div>
         ) : (
-          <ul className={vista}>
+          <ul className={`${vista}${scelte ? ' si-sceglie' : ''}`}>
             {mostrate.map((v) => vista === 'compatta' ? (
-              <li key={v.id} className={v.nuovo ? 'ha-nuovo' : undefined}>
-                <Copertina v={v} conConto={ordine === 'meno' || ordine === 'piu'} conStato={stato === 'tutti'} nomi={nomi} apri={() => apriScheda(v.id)} />
-                {v.stato !== 'completato' && <PiuUno v={v} avanza={avanza} />}
+              <li key={v.id} className={v.nuovo ? 'ha-nuovo' : undefined} data-scelto={scelte?.has(v.id) || undefined}>
+                <Copertina v={v} conConto={ordine === 'meno' || ordine === 'piu'} conStato={stato === 'tutti'} nomi={nomi} scelto={scelte?.has(v.id)} apri={() => (scelte ? tocca(v.id) : apriScheda(v.id))} />
+                {!scelte && v.stato !== 'completato' && <PiuUno v={v} avanza={avanza} />}
               </li>
             ) : (
-              <li key={v.id} className={[v.nuovo && 'ha-nuovo', !v.anime.episodi && 'lungo'].filter(Boolean).join(' ') || undefined}>
-                <button className="apri" onClick={() => apriScheda(v.id)}>
+              <li key={v.id} className={[v.nuovo && 'ha-nuovo', !v.anime.episodi && 'lungo'].filter(Boolean).join(' ') || undefined} data-scelto={scelte?.has(v.id) || undefined}>
+                <button className="apri" aria-pressed={scelte ? scelte.has(v.id) : undefined} onClick={() => (scelte ? tocca(v.id) : apriScheda(v.id))}>
                   <span className="foto">
+                    {scelte && <Spunta si={scelte.has(v.id)} />}
                     <img src={v.anime.copertina ?? undefined} alt="" loading="lazy" width="48" height="68" />
                     {vista === 'griglia' && <Nuovo v={v} corto />}
                   </span>
@@ -417,49 +492,55 @@ export function App() {
                   </span>
                 </button>
                 <span className="etichette">
+                  {inAltri && !tipo && <i>{nomeTipo(v.anime.tipo)}</i>}
                   {v.rewatch ? <i><Icona nome="ripeti" />Rewatch</i> : null}
                   {v.lingua === 'ita' && <i>ITA</i>}
-                  {v.luoghi.map((l) => <i key={l}>{nomeLuogo[l]}</i>)}
+                  {v.luoghi.map((l) => <i key={l}>{nomeLuogo[l]}{v.mancano?.luogo === l && <Mancano m={v.mancano} />}</i>)}
                   {v.amici.map((a) => <i key={a} className="amico">{nomi.get(a)}</i>)}
                 </span>
                 <span className="voto">{v.voto && <><Icona nome="stella" piena /><span className="nascosto">Voto</span> {v.voto}</>}</span>
                 {stato === 'tutti' && <span className={`stato ${v.stato}`}>{nomeStato(v.stato)}</span>}
                 <Progresso v={v} />
-                <span className="rapide">
+                {!scelte && <span className="rapide">
                   <Guarda v={v} guarda={guarda} sulWeb={sulWeb} />
                   {v.stato !== 'completato' && <PiuUno v={v} avanza={avanza} />}
-                </span>
+                </span>}
               </li>
             ))}
           </ul>
         )}
       </main>
 
-      {aperta && <Scheda key={aperta.id} v={aperta} visioni={visioni!} amici={amici} chiudi={chiudi} carica={carica} apri={apriScheda} guarda={guarda} sulWeb={sulWeb} messaggio={!inVisione && messaggio} impostazioni={() => apri({ tipo: 'impostazioni' })} />}
-      {pannello?.tipo === 'novita' && <Novita visioni={visioni ?? []} chiudi={chiudi} carica={carica} apri={apriScheda} avanza={avanza} sulWeb={sulWeb} messaggio={!inVisione && messaggio} />}
-      {pannello?.tipo === 'statistiche' && <Statistiche chiudi={chiudi} carica={carica} apri={apriScheda} messaggio={!inVisione && messaggio}
+      {scelte && <Selezione scelti={mostrate.filter((v) => scelte.has(v.id)).length} mostrati={mostrate.length} esci={() => setScelte(null)} applica={segnaInsieme}
+        seleziona={(si) => setScelte(new Set(si ? mostrate.map((v) => v.id) : []))} />}
+
+      {aperta && <Scheda key={aperta.id} v={aperta} visioni={tutte!} amici={amici} chiudi={chiudi} carica={carica} apri={apriScheda} guarda={guarda} sulWeb={sulWeb} messaggio={!inVisione && messaggio} impostazioni={() => apri({ tipo: 'impostazioni' })} />}
+      {pannello?.tipo === 'novita' && <Novita visioni={tutte ?? []} chiudi={chiudi} carica={carica} apri={apriScheda} avanza={avanza} sulWeb={sulWeb} messaggio={!inVisione && messaggio} />}
+      {pannello?.tipo === 'statistiche' && <Statistiche altri={inAltri} chiudi={chiudi} carica={carica} apri={apriScheda} messaggio={!inVisione && messaggio}
         avvisa={(testo, annulla) => setAvviso({ testo, azione: { nome: 'Annulla', fn: () => void prova(async () => { await annulla(); setAvviso(null) }) } })} />}
       {pannello?.tipo === 'impostazioni' && <Impostazioni chiudi={chiudi} carica={carica} anilist={() => apri({ tipo: 'anilist' })} />}
       {pannello?.tipo === 'anilist' && <AniList chiudi={chiudi} carica={carica} apri={(animeId) => {
-        const v = visioni?.find((x) => x.anime_id === animeId)
+        const v = tutte?.find((x) => x.anime_id === animeId)
         if (v) apriScheda(v.id)
       }} />}
       {pannello?.tipo === 'stagioni' && <Stagioni chiudi={chiudi} carica={carica} apri={(animeId) => {
-        const v = visioni?.find((x) => x.anime_id === animeId)
+        const v = tutte?.find((x) => x.anime_id === animeId)
         if (v) apriScheda(v.id)
       }} />}
-      {pannello?.tipo === 'file' && <Archivio visioni={visioni ?? []} chiudi={chiudi} carica={carica} />}
-      {pannello?.tipo === 'aggiungi' && <Aggiungi visioni={visioni ?? []} chiudi={chiudi} carica={carica} apri={apriScheda} />}
-      {pannello?.tipo === 'amici' && <Amici amici={amici} visioni={visioni ?? []} chiudi={chiudi} carica={carica} />}
+      {pannello?.tipo === 'file' && caricata && inAltri && <AbbinaAltri visioni={tutte ?? []} chiudi={chiudi} carica={carica} impostazioni={() => apri({ tipo: 'impostazioni' })} avvisa={(testo) => setAvviso({ testo })} messaggio={messaggio} />}
+      {pannello?.tipo === 'file' && caricata && !inAltri && <Archivio conAltri={conAltri} visioni={tutte ?? []} chiudi={chiudi} carica={carica} />}
+      {pannello?.tipo === 'aggiungi' && caricata && inAltri && <AggiungiAltro chiudi={chiudi} carica={carica} apri={apriScheda} />}
+      {pannello?.tipo === 'aggiungi' && caricata && !inAltri && <Aggiungi visioni={tutte ?? []} chiudi={chiudi} carica={carica} apri={apriScheda} />}
+      {pannello?.tipo === 'amici' && <Amici amici={amici} visioni={tutte ?? []} chiudi={chiudi} carica={carica} />}
       {pannello?.tipo === 'confronta' && <Confronta chiudi={chiudi} carica={carica} apri={apriScheda} />}
-      {pannello?.tipo !== 'novita' && pannello?.tipo !== 'statistiche' && !aperta && !inVisione && messaggio}
+      {pannello?.tipo !== 'novita' && pannello?.tipo !== 'statistiche' && !(pannello?.tipo === 'file' && inAltri) && !aperta && !inVisione && messaggio}
       {domanda && <ChiediSchermo pc={domanda.pc} chiudi={() => setDomanda(null)} scegli={(s) => {
         scegliSchermo(s)
         setDomanda(null)
         void guarda(domanda.v, domanda.file, domanda.episodio)
       }} />}
-      {lettore && inVisione && <Lettore v={inVisione} aperto={lettore} chiudi={chiudiLettore} visto={() => void carica()} passaAVlc={() => sulWeb(inVisione, lettore.episodio)}
-        avanti={inVisione.episodio === lettore.episodio && inVisione.prossimo?.nas ? () => apriLettore(inVisione, inVisione.prossimo!.nas!, lettore.episodio + 1) : null} messaggio={messaggio} />}
+      {lettore && inVisione && <Lettore v={inVisione} aperto={lettore} chiudi={chiudiLettore} visto={() => void carica()} passaAVlc={() => { if (Number.isInteger(lettore.episodio)) sulWeb(inVisione, lettore.episodio) }}
+        avanti={inVisione.episodio === lettore.fino && inVisione.prossimo?.nas ? () => apriLettore(inVisione, inVisione.prossimo!.nas!, lettore.fino + 1) : null} messaggio={messaggio} />}
     </>
   )
 }
@@ -479,10 +560,10 @@ function Tema() {
 }
 
 function sottotitolo({ anime, vista_il, episodio, ripresa }: Visione) {
-  if (ripresa) return `Ep. ${episodio + 1} interrotto a ${orologio(ripresa.secondi)}`
+  if (ripresa) return `${unico(anime) ? 'Interrotto' : `Ep. ${sigla(anime, episodio + 1)} interrotto`} a ${orologio(ripresa.secondi)}`
   if (anime.prossimo_ep && anime.prossimo_il && anime.prossimo_il > Date.now()) return `Ep. ${anime.prossimo_ep} in uscita ${tempo(anime.prossimo_il)}`
   if (vista_il) return `Visto ${tempo(vista_il)}`
-  return infoBreve(anime.formato, anime.anno, null)
+  return infoAnime({ ...anime, episodi: null })
 }
 
 /** Prossimo episodio, in VLC o nel browser; se non c'è il file, la pagina web salvata. */
@@ -492,8 +573,9 @@ function Guarda({ v, guarda, sulWeb }: { v: Visione; sulWeb: (v: Visione, episod
   if (v.prossimo && (!qui || v.prossimo.nas)) {
     const verbo = v.ripresa ? 'Riprendi' : 'Guarda'
     const da = v.ripresa ? ` da ${orologio(v.ripresa.secondi)}` : ''
-    const testo = `${verbo} l'episodio ${ep} di ${v.anime.titolo}${da}`
-    return <button className="guarda" title={`${verbo} l'episodio ${ep}${da} (${nomeLuogo[qui ? 'archivio' : v.prossimo.luogo]})`} aria-label={testo} onClick={() => guarda(v, v.prossimo!.id, ep)}><Icona nome="play" piena /></button>
+    const quali = nomeEpisodi(v.anime, ep, v.prossimo.fino)
+    const testo = unico(v.anime) ? `${verbo} ${v.anime.titolo}${da}` : `${verbo} ${quali} di ${v.anime.titolo}${da}`
+    return <button className="guarda" title={`${verbo} ${quali}${da} (${nomeLuogo[qui ? 'archivio' : v.prossimo.luogo]})`} aria-label={testo} onClick={() => guarda(v, v.prossimo!.id, ep)}><Icona nome="play" piena /></button>
   }
   const [l] = v.link
   if (!l || v.stato === 'completato') return null
@@ -501,33 +583,45 @@ function Guarda({ v, guarda, sulWeb }: { v: Visione; sulWeb: (v: Visione, episod
 }
 
 function PiuUno({ v, avanza }: { v: Visione; avanza: (v: Visione) => void }) {
+  if (unico(v.anime)) return <button className="piu" onClick={() => avanza(v)} title="Segna visto" aria-label={`Segna visto ${v.anime.titolo}`}><Icona nome="spunta" /></button>
   return (
     <button className="piu" onClick={() => avanza(v)} title="Segna visto il prossimo episodio"
       aria-label={`Segna visto il prossimo episodio di ${v.anime.titolo}`}>+1</button>
   )
 }
 
+/** Casella disegnata sulla copertina durante la selezione multipla. */
+const Spunta = ({ si }: { si: boolean }) => <span className="casella" data-si={si} aria-hidden="true">{si && <Icona nome="spunta" />}</span>
+
+/** Punto esclamativo rosso accanto a NAS o Locale: la serie è finita ma non ci sono tutti gli episodi. */
+function Mancano({ m }: { m: NonNullable<Visione['mancano']> }) {
+  return <b className="manca" title={testoMancano(m)}><span aria-hidden="true">!</span><span className="nascosto">{testoMancano(m)}</span></b>
+}
+const testoMancano = (m: NonNullable<Visione['mancano']>) => (m.quanti === 1 ? `Manca l'episodio ${m.episodi}` : `Mancano ${m.quanti} episodi: ${m.episodi}`)
+
 /** Vista compatta: i dati stanno sulla copertina, il resto si legge nel suggerimento e nella scheda. */
-function Copertina({ v, conStato, conConto, nomi, apri }: { v: Visione; conStato: boolean; conConto: boolean; nomi: Map<number, string>; apri: () => void }) {
+function Copertina({ v, conStato, conConto, nomi, apri, scelto }: { scelto?: boolean; v: Visione; conStato: boolean; conConto: boolean; nomi: Map<number, string>; apri: () => void }) {
   const { titolo, copertina, episodi, usciti } = v.anime
   const mancanti = restano(v)
   const totale = episodi ?? usciti
   const con = v.amici.map((a) => nomi.get(a)).join(', ')
-  const dettagli = [titolo, v.anime.romaji !== titolo && v.anime.romaji, sottotitolo(v), v.nuovo && `Nuovo episodio ${v.nuovo.episodio}`, mancanti > 0 && daVedere(mancanti), v.luoghi.length > 0 && v.luoghi.map((l) => nomeLuogo[l]).join(' e '), con && `Con ${con}`].filter(Boolean).join('\n')
-  const letto = [titolo, v.nuovo && `nuovo episodio ${v.nuovo.episodio}`, nomeStato(v.stato), `episodio ${v.episodio}${episodi ? ` di ${episodi}` : ''}`, v.voto && `voto ${v.voto}`,
-    v.rewatch && 'rewatch', v.lingua === 'ita' && 'doppiato in italiano', con && `con ${con}`].filter(Boolean).join(', ')
+  const dettagli = [titolo, v.anime.romaji !== titolo && v.anime.romaji, sottotitolo(v), v.nuovo && `Nuovo episodio ${v.nuovo.episodio}`, mancanti > 0 && daVedere(mancanti), v.luoghi.length > 0 && v.luoghi.map((l) => nomeLuogo[l]).join(' e '), v.mancano && testoMancano(v.mancano), con && `Con ${con}`].filter(Boolean).join('\n')
+  const letto = [titolo, v.nuovo && `nuovo episodio ${v.nuovo.episodio}`, nomeStato(v.stato), !unico(v.anime) && (v.anime.stagioni ? v.episodio > 0 && `visto fino a ${sigla(v.anime, v.episodio)}` : `episodio ${v.episodio}${episodi ? ` di ${episodi}` : ''}`), v.voto && `voto ${v.voto}`,
+    v.rewatch && 'rewatch', v.lingua === 'ita' && 'doppiato in italiano', v.mancano && testoMancano(v.mancano), con && `con ${con}`].filter(Boolean).join(', ')
   return (
-    <button className="apri" onClick={apri} title={dettagli} aria-label={letto}>
+    <button className="apri" onClick={apri} title={dettagli} aria-label={letto} aria-pressed={scelto}>
       <span className="copertina">
+        {scelto !== undefined && <Spunta si={scelto} />}
         <img src={copertina ?? undefined} alt="" loading="lazy" width="120" height="180" />
         <Nuovo v={v} corto />
         <span className="segni">
           {v.voto && <i><Icona nome="stella" piena />{v.voto}</i>}
           {v.rewatch ? <i><Icona nome="ripeti" /></i> : null}
           {v.lingua === 'ita' && <i>ITA</i>}
+          {v.mancano && <i><b className="manca">!</b></i>}
           {con && <i><Icona nome="amici" />{v.amici.length}</i>}
         </span>
-        <i className="episodi">{v.episodio}/{episodi ?? '?'}</i>
+        {!unico(v.anime) && <i className="episodi">{v.anime.stagioni && v.episodio > 0 ? sigla(v.anime, v.episodio) : `${v.episodio}/${episodi ?? '?'}`}</i>}
         {v.stato !== 'completato' && v.episodio > 0 && totale ? (
           <span className="avanzamento">
             <i style={{ width: `${Math.min(100, ((usciti ?? totale) / totale) * 100)}%` }} />
@@ -546,9 +640,11 @@ function Copertina({ v, conStato, conConto, nomi, apri }: { v: Visione; conStato
 function Progresso({ v }: { v: Visione }) {
   const { episodi, usciti } = v.anime
   const mancanti = restano(v)
+  // Di un film conta solo se è stato visto: lo dice già lo stato.
+  if (unico(v.anime)) return <span className="progresso">{v.stato === 'completato' && <span className="quanti"><Icona nome="spunta" />Visto</span>}</span>
   return (
     <span className="progresso">
-      <span><strong>Ep. {v.episodio}</strong> / {episodi ?? (usciti ? `${usciti} usciti` : '?')}</span>
+      <span><strong>Ep. {v.episodio ? sigla(v.anime, v.episodio) : 0}</strong> / {episodi ?? (usciti ? `${usciti} usciti` : '?')}</span>
       {(v.stato === 'in_corso' || v.stato === 'in_pausa') && (mancanti > 0
         ? <span className="quanti"><span className="trattini" aria-hidden="true">{Array.from({ length: Math.min(mancanti, 5) }, (_, i) => <i key={i} />)}</span>{daVedere(mancanti)}</span>
         : usciti !== null && <span className="quanti"><Icona nome="spunta" />In pari</span>)}

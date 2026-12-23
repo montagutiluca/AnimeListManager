@@ -43,7 +43,7 @@ const copia = (g: Gruppo, da: Voce, in_: Voce) =>
 /** Come si presenta ogni anime su AniList, che ne tiene una voce sola: visione più avanti, più l'eventuale rewatch in corso. */
 export function leggiMie(db: DB): Map<number, Mia> {
   const righe = db.prepare(`SELECT v.id, v.anime_id, a.anilist_id, ${TITOLO} AS titolo, v.stato, v.episodio, v.voto, v.rewatch, v.rewatch_precedenti
-    FROM visione v JOIN anime a ON a.id = v.anime_id ORDER BY v.id`).all() as unknown as
+    FROM visione v JOIN anime a ON a.id = v.anime_id WHERE a.tipo = 'anime' ORDER BY v.id`).all() as unknown as
     { id: number; anime_id: number; anilist_id: number; titolo: string; stato: Stato; episodio: number; voto: number | null; rewatch: number; rewatch_precedenti: number }[]
   const gruppi = Map.groupBy(righe, (r) => r.anilist_id)
   return new Map([...gruppi].map(([anilistId, v]) => {

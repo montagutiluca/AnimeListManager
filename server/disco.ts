@@ -2,7 +2,7 @@ import './ambiente.ts'
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { readdir, rename } from 'node:fs/promises'
-import { basename, join } from 'node:path'
+import { basename, join, sep } from 'node:path'
 import { ErroreDati } from './errori.ts'
 import { cestina, cestinoDiWindows, concludi, copia, elimina, type Cestino, type Copia } from './trasferimento.ts'
 import { preparaVlc, seguiVlc, type Segnala, type Segui } from './vlc.ts'
@@ -13,13 +13,24 @@ export type Radici = Record<Luogo, string>
 /** Cartelle come le vede il PC. */
 export const RADICI_PC: Radici = { locale: process.env.ALM_PC_LOCALE ?? 'D:\\Video', archivio: process.env.ALM_PC_ARCHIVIO ?? '\\\\NAS\\Anime' }
 
+/**
+ * Cartelle in più, in sola lettura: film e telefilm. I loro percorsi cominciano con "@Nome", che nelle cartelle normali non può esserci.
+ * Formato: "Film=/film,Telefilm=/telefilm".
+ */
+export const leggiAltre = (testo = ''): Record<string, string> => Object.fromEntries(testo.split(',').map((v) => v.split('=').map((p) => p.trim())).filter((v) => v.length === 2 && NOME.test(v[0]) && v[1]))
+const NOME = /^[\p{L}\p{N}][\p{L}\p{N} _-]*$/u
+/** Il file sta in una cartella in sola lettura. */
+export const inLettura = (percorso: string) => percorso.startsWith('@')
+
 /** Tutto ciò che l'app fa con i file. I percorsi sono relativi alla cartella principale del luogo. */
 export interface Disco {
   /** Cartelle principali viste dal PC: per mostrarle e per i limiti di lunghezza di Windows. */
   percorsi: Radici
+  /** Nomi delle cartelle in sola lettura. */
+  altre: string[]
   /** Percorso intero, se questo programma può leggere il file da sé; null se sta su un altro computer. */
   diretto(l: Luogo, percorso: string): string | null
-  leggi(l: Luogo): Promise<string[]>
+  leggi(l: Luogo, altra?: string): Promise<string[]>
   cartella(l: Luogo, percorso: string): Promise<string[]>
   sposta(l: Luogo, da: string, a: string): Promise<void>
   /** Con `segui` legge la posizione del video. Risponde se lo sta davvero facendo. */
@@ -62,18 +73,30 @@ async function elenca(radice: string): Promise<string[]> {
 }
 
 /** File raggiungibili da questo computer. */
-export function discoDiretto(radici: Radici, avvia: Avvia = avviaDavvero, segnala?: Segnala, cestino: Cestino = cestinoDiWindows): Disco {
+export function discoDiretto(radici: Radici, avvia: Avvia = avviaDavvero, segnala?: Segnala, cestino: Cestino = cestinoDiWindows, altre: Record<string, string> = {}): Disco {
+  /** Percorso vero. Una cartella in più non indicata si cerca accanto a quella degli anime: è ciò che fa l'aiutante sul PC. */
+  const radice = (l: Luogo, p: string) => {
+    if (!inLettura(p)) return radici[l]
+    const nome = p.slice(1).split(/[\\/]/)[0]
+    if (l !== 'archivio' || !NOME.test(nome)) throw new ErroreDati('Cartella non valida', 400)
+    return altre[nome] ?? radici.archivio.replace(/[^\\/]+[\\/]*$/, nome)
+  }
+  const intero = (l: Luogo, p: string) => join(radice(l, p), inLettura(p) ? p.split(/[\\/]/).slice(1).join(sep) : p)
+  /** Unico controllo per tutto ciò che modifica i file. */
+  const scrivibili = (...percorsi: string[]) => { if (percorsi.some(inLettura)) throw new ErroreDati('Film e telefilm sono in sola lettura: l\'app non li rinomina e non li sposta', 403) }
   const pronto = (l: Luogo) => { if (!existsSync(radici[l])) throw new ErroreDati(`${radici[l]} non è raggiungibile`, 503) }
   const presente = (l: Luogo, p: string) => {
-    if (existsSync(join(radici[l], p))) return
-    throw new ErroreDati(existsSync(radici[l]) ? `Il file "${basename(p)}" non c'è più, oppure ha cambiato nome: rileggi le cartelle` : `${radici[l]} non è raggiungibile`, 404)
+    if (existsSync(intero(l, p))) return
+    throw new ErroreDati(existsSync(radice(l, p)) ? `Il file "${basename(p)}" non c'è più, oppure ha cambiato nome: rileggi le cartelle` : `${radice(l, p)} non è raggiungibile`, 404)
   }
   return {
     percorsi: radici,
-    diretto: (l, p) => join(radici[l], p),
-    leggi: (l) => elenca(radici[l]),
-    cartella: (l, p) => readdir(join(radici[l], p)).catch(() => []),
+    altre: Object.keys(altre),
+    diretto: intero,
+    leggi: async (l, altra) => (altra ? (await elenca(intero(l, `@${altra}`))).map((p) => join(`@${altra}`, p)) : elenca(radici[l])),
+    cartella: (l, p) => readdir(intero(l, p)).catch(() => []),
     async sposta(l, da, a) {
+      scrivibili(da, a)
       presente(l, da)
       // Su Windows rename() sostituirebbe in silenzio un file esistente.
       if (da.toLowerCase() !== a.toLowerCase() && existsSync(join(radici[l], a))) throw new ErroreDati(`Esiste già un file chiamato "${basename(a)}"`, 409)
@@ -81,30 +104,31 @@ export function discoDiretto(radici: Radici, avvia: Avvia = avviaDavvero, segnal
     },
     async apri(l, p, come, segui) {
       presente(l, p)
-      const intero = join(radici[l], p)
+      const file = intero(l, p)
       if (come === 'cartella') {
-        avvia('explorer.exe', [`/select,"${intero}"`])
+        avvia('explorer.exe', [`/select,"${file}"`])
         return false
       }
       const vlc = VLC.find((p) => p && existsSync(p))
       if (!vlc) throw new ErroreDati('VLC non trovato. Indica dove si trova con la variabile ALM_VLC', 500)
       if (!segui || !segnala) {
-        avvia(vlc, [intero])
+        avvia(vlc, [file])
         return false
       }
-      const { porta, parola, argomenti } = await preparaVlc(intero, segui.inizio)
+      const { porta, parola, argomenti } = await preparaVlc(file, segui.inizio)
       avvia(vlc, argomenti)
       void seguiVlc({ porta, parola, nome: basename(p), segui, segnala })
       return true
     },
     async copia(l, da, verso, a) {
+      scrivibili(da, a)
       pronto(l)
       pronto(verso)
       presente(l, da)
       return copia(join(radici[l], da), join(radici[verso], a), l === 'locale')
     },
-    async concludi(l, a, impronta) { pronto(l); await concludi(join(radici[l], a), impronta) },
-    async cestina(p, c) { pronto('locale'); await cestina(join(radici.locale, p), c, cestino) },
-    async elimina(p, impronta) { pronto('archivio'); await elimina(join(radici.archivio, p), impronta) },
+    async concludi(l, a, impronta) { scrivibili(a); pronto(l); await concludi(join(radici[l], a), impronta) },
+    async cestina(p, c) { scrivibili(p); pronto('locale'); await cestina(join(radici.locale, p), c, cestino) },
+    async elimina(p, impronta) { scrivibili(p); pronto('archivio'); await elimina(join(radici.archivio, p), impronta) },
   }
 }

@@ -4,6 +4,8 @@ import type { Disco, Luogo, Radici } from './disco.ts'
 import { TITOLO } from './titoli.ts'
 import { transazione, type DB } from './db.ts'
 import { ErroreDati } from './errori.ts'
+import { completaAltri, leggi as leggiAltro } from './altri.ts'
+import { dischiDi, elencaEpisodi, episodiSuDisco, leggiStagioni, sigla, type Stagione } from './stagioniVideo.ts'
 import { canonico, dividiTitolo, impronta, leggiPercorso, nomiPossibili, somiglianza, type Impronta, type Letto } from './nomi.ts'
 
 // ---------- Scansione (sola lettura) ----------
@@ -42,30 +44,37 @@ export async function ritrova(db: DB, disco: Disco, luogo: Luogo, percorso: stri
 }
 
 /** Legge una cartella principale. Se non è raggiungibile restano validi i file già noti. */
-export async function scansiona(db: DB, luogo: Luogo, leggi: () => Promise<string[]>): Promise<void> {
+export async function scansiona(db: DB, luogo: Luogo, leggi: () => Promise<string[]>, altra?: string): Promise<void> {
   const ora = Date.now()
+  // Ogni cartella in più ha la sua riga e i suoi file: se una non risponde, le altre restano aggiornate.
+  const nome = altra ? `@${altra}` : luogo
+  const suoi = altra ? `luogo = 'archivio' AND substr(percorso, 1, ${altra.length + 2}) IN ('@${altra}/', '@${altra}\\')` : `luogo = '${luogo}' AND substr(percorso, 1, 1) <> '@'`
   try {
     const righe = (await leggi()).flatMap((percorso) => {
+      if (altra) {
+        const v = leggiAltro(percorso)
+        return v ? [{ percorso, nome: v.titolo, cartella: nome, stagione: v.stagione, extra: false, episodio: v.episodio, riepilogo: v.speciale, fino: v.fino, chiave: [luogo, nome, v.chiave, v.stagione].join('|') }] : []
+      }
       const l = leggiPercorso(percorso)
       if (!l) return []
       return [{ percorso, ...l, chiave: chiaveGruppo(luogo, l) }]
     })
-    if (!righe.length && db.prepare('SELECT 1 FROM file WHERE luogo = ?').get(luogo)) throw new Error('la cartella risulta vuota')
+    if (!righe.length && db.prepare(`SELECT 1 FROM file WHERE ${suoi}`).get()) throw new Error('la cartella risulta vuota')
     transazione(db, () => {
-      seguiConvertiti(db, luogo, righe.map((r) => r.percorso))
+      if (!altra) seguiConvertiti(db, luogo, righe.map((r) => r.percorso))
       // Gli id restano stabili per i file già noti: una pagina aperta continua a funzionare.
-      const ins = db.prepare(`INSERT INTO file (luogo, percorso, gruppo, nome, cartella, stagione, extra, episodio, visto_il)
-        VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(luogo, percorso) DO UPDATE SET gruppo=excluded.gruppo, nome=excluded.nome,
-        cartella=excluded.cartella, stagione=excluded.stagione, extra=excluded.extra, episodio=excluded.episodio, visto_il=excluded.visto_il`)
-      for (const r of righe) ins.run(luogo, r.percorso, r.chiave, r.nome, r.cartella, r.stagione, r.extra ? 1 : 0, r.episodio, ora)
-      db.prepare('DELETE FROM file WHERE luogo = ? AND visto_il <> ?').run(luogo, ora)
+      const ins = db.prepare(`INSERT INTO file (luogo, percorso, gruppo, nome, cartella, stagione, extra, episodio, visto_il, riepilogo, fino)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(luogo, percorso) DO UPDATE SET gruppo=excluded.gruppo, nome=excluded.nome,
+        cartella=excluded.cartella, stagione=excluded.stagione, extra=excluded.extra, episodio=excluded.episodio, visto_il=excluded.visto_il, riepilogo=excluded.riepilogo, fino=excluded.fino`)
+      for (const r of righe) ins.run(luogo, r.percorso, r.chiave, r.nome, r.cartella, r.stagione, r.extra ? 1 : 0, r.episodio, ora, r.riepilogo ? 1 : 0, r.fino)
+      db.prepare(`DELETE FROM file WHERE ${suoi} AND visto_il <> ?`).run(ora)
       db.prepare(`INSERT INTO scansione (luogo, letta_il, errore) VALUES (?,?,NULL)
-        ON CONFLICT(luogo) DO UPDATE SET letta_il=excluded.letta_il, errore=NULL`).run(luogo, ora)
+        ON CONFLICT(luogo) DO UPDATE SET letta_il=excluded.letta_il, errore=NULL`).run(nome, ora)
     })
   } catch (e) {
     const motivo = (e as NodeJS.ErrnoException).code ?? (e as Error).message
     db.prepare(`INSERT INTO scansione (luogo, letta_il, errore) VALUES (?,NULL,?)
-      ON CONFLICT(luogo) DO UPDATE SET errore=excluded.errore`).run(luogo, motivo)
+      ON CONFLICT(luogo) DO UPDATE SET errore=excluded.errore`).run(nome, motivo)
   }
 }
 
@@ -80,8 +89,9 @@ export function inEsclusiva<T>(fn: () => Promise<T>): Promise<T> {
 let inCorso: Promise<void> | null = null
 /** Una sola scansione alla volta: chi la chiede mentre è in corso aspetta la stessa. */
 export function scansionaTutto(db: DB, disco: Disco): Promise<void> {
-  inCorso ??= inEsclusiva(() => Promise.all((Object.keys(disco.percorsi) as Luogo[]).map((l) => scansiona(db, l, () => disco.leggi(l)))))
-    .then(() => completaAbbinamenti(db)).finally(() => { inCorso = null })
+  inCorso ??= inEsclusiva(() => Promise.all([...(Object.keys(disco.percorsi) as Luogo[]).map((l) => scansiona(db, l, () => disco.leggi(l))),
+    ...(disco.altre ?? []).map((a) => scansiona(db, 'archivio', () => disco.leggi('archivio', a), a))]))
+    .then(() => { completaAbbinamenti(db); completaAltri(db) }).finally(() => { inCorso = null })
   return inCorso
 }
 
@@ -132,7 +142,7 @@ function leggiCatena(db: DB, anime: AnimeNoto[]): Catena {
 }
 
 function leggiAnime(db: DB): AnimeNoto[] {
-  return (db.prepare(`SELECT id, anilist_id, ${TITOLO} AS mostrato, titolo, titolo_romaji, titolo_inglese, formato, episodi, copertina, relazioni FROM anime a`)
+  return (db.prepare(`SELECT id, anilist_id, ${TITOLO} AS mostrato, titolo, titolo_romaji, titolo_inglese, formato, episodi, copertina, relazioni FROM anime a WHERE a.tipo = 'anime'`)
     .all() as Record<string, string | number | null>[]).map((r) => {
     const titoli = [r.mostrato, r.titolo, r.titolo_romaji, r.titolo_inglese].filter(Boolean).map(String)
     const divisi = titoli.map((t) => dividiTitolo(t))
@@ -147,16 +157,17 @@ function leggiAnime(db: DB): AnimeNoto[] {
   })
 }
 
+/** Gruppi delle cartelle degli anime. Quelli degli altri video hanno la loro sezione. */
 function leggiGruppi(db: DB): Gruppo[] {
   const gruppi = new Map<string, Gruppo>()
-  for (const f of db.prepare('SELECT * FROM file f WHERE NOT EXISTS (SELECT 1 FROM file_singolo s WHERE s.luogo = f.luogo AND s.percorso = f.percorso) ORDER BY luogo DESC, cartella COLLATE NOCASE, percorso').all() as Record<string, never>[]) {
+  for (const f of db.prepare('SELECT * FROM file f WHERE substr(f.percorso, 1, 1) <> \'@\' AND f.gruppo NOT IN (SELECT gruppo FROM gruppo_video) AND f.gruppo NOT IN (SELECT b.gruppo FROM abbinamento b JOIN anime a ON a.id = b.anime_id WHERE a.tipo <> \'anime\') AND NOT EXISTS (SELECT 1 FROM file_singolo s WHERE s.luogo = f.luogo AND s.percorso = f.percorso) ORDER BY luogo DESC, cartella COLLATE NOCASE, percorso').all() as Record<string, never>[]) {
     let g = gruppi.get(f.gruppo)
     if (!g) {
       g = { id: f.gruppo, luogo: f.luogo, nome: f.nome, cartella: f.cartella, stagione: f.stagione, extra: Boolean(f.extra), file: 0, episodi: [] }
       gruppi.set(f.gruppo, g)
     }
     g.file++
-    if (f.episodio !== null) g.episodi.push(f.episodio)
+    if (f.episodio !== null && !f.riepilogo) for (let e = f.episodio as number; e <= ((f.fino as number | null) ?? f.episodio); e++) g.episodi.push(e)
   }
   for (const g of gruppi.values()) g.episodi = [...new Set(g.episodi)].sort((a, b) => a - b)
   return [...gruppi.values()]
@@ -229,7 +240,7 @@ export function completaAbbinamenti(db: DB) {
   const perId = new Map(anime.map((a) => [a.id, a]))
   const catena = leggiCatena(db, anime)
   const fatti = new Map<string, Parte[]>()
-  for (const r of db.prepare(`${PARTI} WHERE anime_id IS NOT NULL ORDER BY da`).all() as unknown as (Parte & { gruppo: string })[]) {
+  for (const r of db.prepare(`${PARTI} WHERE anime_id IN (SELECT id FROM anime WHERE tipo = 'anime') ORDER BY da`).all() as unknown as (Parte & { gruppo: string })[]) {
     fatti.set(r.gruppo, [...(fatti.get(r.gruppo) ?? []), r])
   }
   transazione(db, () => {
@@ -343,7 +354,7 @@ export function leggiArchivio(db: DB, percorsi: Radici) {
 function proponiSpeciali(db: DB, anime: AnimeNoto[]) {
   const conFile = new Set((db.prepare('SELECT DISTINCT anime_id AS id FROM collegamento').all() as { id: number }[]).map((x) => x.id))
   const file = (db.prepare(`SELECT id, luogo, percorso, extra = 0 AND episodio > 0 AND EXISTS (SELECT 1 FROM abbinamento b WHERE b.gruppo = f.gruppo) AS normale FROM file f
-    WHERE NOT EXISTS (SELECT 1 FROM file_singolo s WHERE s.luogo = f.luogo AND s.percorso = f.percorso)`).all() as { id: number; luogo: Luogo; percorso: string; normale: number | null }[])
+    WHERE substr(f.percorso, 1, 1) <> '@' AND NOT EXISTS (SELECT 1 FROM file_singolo s WHERE s.luogo = f.luogo AND s.percorso = f.percorso)`).all() as { id: number; luogo: Luogo; percorso: string; normale: number | null }[])
     .map((f) => ({ ...f, testo: canonico(basename(f.percorso)) }))
   return anime.filter((a) => !conFile.has(a.id) && ['MOVIE', 'OVA', 'ONA', 'SPECIAL'].includes(a.formato ?? '')).flatMap((a) => {
     const chiavi = [...new Set(a.titoli.map((t) => canonico(t.split(/:\s|\s[-–~]\s?/).at(-1)!)))].filter((k) => k.length >= 10)
@@ -389,13 +400,13 @@ export function cercaFile(db: DB, testo: string) {
   const parole = semplice(testo).split(/[^\p{L}\p{N}]+/u).filter(Boolean)
   if (!parole.length) return { totale: 0, file: [] }
   const trovati = (db.prepare(`SELECT f.id, f.luogo, f.percorso, f.extra OR COALESCE(f.episodio, 0) = 0 AS speciale, c.anime_id AS animeId, c.episodio, c.singolo, ${TITOLO} AS titolo
-    FROM file f LEFT JOIN collegamento c ON c.file_id = f.id LEFT JOIN anime a ON a.id = c.anime_id ORDER BY speciale DESC, f.percorso`).all() as
+    FROM file f LEFT JOIN collegamento_tutti c ON c.file_id = f.id LEFT JOIN anime a ON a.id = c.anime_id WHERE f.percorso NOT LIKE '%.iso' ORDER BY speciale DESC, f.percorso`).all() as
     { id: number; luogo: Luogo; percorso: string; animeId: number | null; episodio: number | null; singolo: number | null; titolo: string | null }[])
     .filter((f) => { const p = semplice(f.percorso); return parole.every((x) => p.includes(x)) })
   return {
     totale: trovati.length,
     file: trovati.slice(0, 30).map((f) => ({
-      id: f.id, luogo: f.luogo, nome: basename(f.percorso), dove: dirname(f.percorso),
+      id: f.id, luogo: f.luogo, nome: basename(f.percorso), dove: dirname(f.percorso).replace(/^@/, ''),
       collegato: f.animeId === null ? null : { animeId: f.animeId, titolo: f.titolo!, episodio: f.episodio!, singolo: Boolean(f.singolo) },
     })),
   }
@@ -427,12 +438,17 @@ export function collegaFile(db: DB, id: number, o: { animeId: number | null; epi
 
 // ---------- File di un anime ----------
 
-export interface FileAnime { id: number; animeId: number; luogo: Luogo; percorso: string; episodio: number; singolo: number }
+export interface FileAnime { id: number; animeId: number; luogo: Luogo; percorso: string; episodio: number; singolo: number
+  /** Primo e ultimo episodio contenuti nel file: diversi se ne contiene più di uno. */
+  da: number; fino: number }
 
+/** Una riga per ogni episodio: un file con più episodi compare una volta per ciascuno. */
 function righeAbbinate(db: DB, animeId?: number): FileAnime[] {
-  return db.prepare(`SELECT f.id, f.luogo, f.percorso, c.anime_id AS animeId, c.episodio, c.singolo
+  const righe = db.prepare(`SELECT f.id, f.luogo, f.percorso, c.anime_id AS animeId, c.episodio, c.singolo, c.episodio AS da, c.fino
     FROM collegamento c JOIN file f ON f.id = c.file_id ${animeId === undefined ? '' : 'WHERE c.anime_id = ?'} ORDER BY c.episodio, f.luogo DESC, f.percorso`)
     .all(...(animeId === undefined ? [] : [animeId])) as unknown as FileAnime[]
+  if (righe.every((f) => f.fino <= f.da)) return righe
+  return righe.flatMap((f) => (f.fino <= f.da ? [f] : Array.from({ length: f.fino - f.da + 1 }, (_, i) => ({ ...f, episodio: f.da + i })))).sort((a, b) => a.episodio - b.episodio)
 }
 
 /** File abbinati, uno per episodio e luogo: a parità di episodio vince la qualità più alta indicata nel nome. */
@@ -447,27 +463,41 @@ export function fileAbbinati(db: DB, animeId?: number, righe = righeAbbinate(db,
   return [...migliori.values()]
 }
 
+/** Episodi che non ci sono in nessun luogo, segnati dove sta il grosso della serie. Se è finita si guarda fino all'ultimo episodio. */
+function mancantiDi(file: FileAnime[], anime: { episodi: number | null; stato_uscita: string | null }, suDisco?: Set<number>): { luogo: Luogo; episodi: number[] } | null {
+  if (!file.length) return null
+  const presenti = new Set([...file.map((f) => f.episodio), ...suDisco ?? []])
+  const mancano = buchi(1, Math.max(anime.stato_uscita === 'FINISHED' ? anime.episodi ?? 0 : 0, ...presenti), presenti)
+  const sulNas = file.filter((f) => f.luogo === 'archivio').length
+  return { luogo: sulNas * 2 >= file.length ? 'archivio' : 'locale', episodi: mancano }
+}
+
 /** Aggiunge alla lista dove si trova ogni anime e il file del prossimo episodio da vedere. */
-export function conFile<V extends { anime_id: number; stato: string; episodio: number }>(db: DB, visioni: V[]) {
+export function conFile<V extends { anime_id: number; stato: string; episodio: number; anime: { episodi: number | null; stato_uscita: string | null; stagioni?: Stagione[] | null } }>(db: DB, visioni: V[]) {
   const perAnime = new Map<number, FileAnime[]>()
   for (const f of fileAbbinati(db)) {
     const l = perAnime.get(f.animeId)
     if (l) l.push(f)
     else perAnime.set(f.animeId, [f])
   }
+  const dischi = episodiSuDisco(db, new Map(visioni.flatMap((v) => (v.anime.stagioni ? [[v.anime_id, v.anime.stagioni]] : []))))
   return visioni.map((v) => {
     const file = perAnime.get(v.anime_id) ?? []
     const suoi = v.stato === 'completato' ? [] : file.filter((f) => f.episodio === v.episodio + 1)
     const p = suoi[0]
-    return { ...v, luoghi: [...new Set(file.map((f) => f.luogo))], prossimo: p ? { id: p.id, luogo: p.luogo, nas: suoi.find((f) => f.luogo === 'archivio')?.id ?? null } : null }
+    const m = v.anime.stato_uscita === 'FINISHED' ? mancantiDi(file, v.anime, dischi.get(v.anime_id)) : null
+    return { ...v, luoghi: [...new Set(file.map((f) => f.luogo))], mancano: m?.episodi.length ? { luogo: m.luogo, quanti: m.episodi.length, episodi: v.anime.stagioni ? elencaEpisodi(v.anime.stagioni, m.episodi) : intervalli(m.episodi) } : null,
+      prossimo: p ? { id: p.id, luogo: p.luogo, fino: p.fino, nas: suoi.find((f) => f.luogo === 'archivio')?.id ?? null } : null }
   })
 }
 
 export function fileDi(db: DB, animeId: number) {
   const tutti = righeAbbinate(db, animeId)
   const file = fileAbbinati(db, animeId, tutti)
-  const presenti = new Set(file.map((f) => f.episodio))
-  const mancano = buchi(1, Math.max(0, ...presenti), presenti)
+  const stagioni = leggiStagioni(db, animeId)
+  const sue = stagioni.get(animeId)
+  const scrivi = (ep: number[]) => (sue ? elencaEpisodi(sue, ep) : intervalli(ep))
+  const suoiEstremi = (ep: number[]) => { const [a, b] = [Math.min(...ep), Math.max(...ep)]; return !sue || !ep.length ? estremi(ep) : a === b ? sigla(sue, a) : `${sigla(sue, a)}-${sigla(sue, b)}` }
   const luoghi = [...new Set(file.map((f) => f.luogo))].map((luogo) => {
     const suoi = tutti.filter((f) => f.luogo === luogo)
     const perCartella = new Map<string, FileAnime[]>()
@@ -477,21 +507,29 @@ export function fileDi(db: DB, animeId: number) {
     let comune = 0
     while (pezzi.every((p) => p.length > comune + 1 && p[comune] === pezzi[0][comune])) comune++
     return {
-      luogo, episodi: estremi(file.filter((f) => f.luogo === luogo).map((f) => f.episodio)), primo: suoi[0].id, mancano: [] as number[],
+      luogo, episodi: suoiEstremi(file.filter((f) => f.luogo === luogo).map((f) => f.episodio)), primo: suoi[0].id, mancano: [] as number[],
       // Già in ordine di episodio, perché lo sono le righe.
       cartelle: perCartella.size < 2 ? [] : [...perCartella].map(([c, f]) => ({
-        nome: c === '.' ? 'Cartella principale' : basename(c), dentro: c.split(sep).slice(comune, -1).join(' › '),
-        episodi: intervalli([...new Set(f.map((x) => x.episodio))]), primo: f[0].id,
+        nome: c === '.' ? 'Cartella principale' : basename(c).replace(/^@/, ''), dentro: c.split(sep).slice(comune, -1).join(' › ').replace(/^@/, ''),
+        episodi: scrivi([...new Set(f.map((x) => x.episodio))]), primo: f[0].id,
       })),
     }
   })
-  // Manca solo ciò che non c'è in nessun luogo: si segna dove sta il grosso della serie.
-  const quanti = (l: Luogo) => file.filter((f) => f.luogo === l).length
-  if (luoghi.length) luoghi.reduce((a, b) => (quanti(b.luogo) > quanti(a.luogo) ? b : a)).mancano = mancano
+  const m = mancantiDi(file, db.prepare('SELECT episodi, stato_uscita FROM anime WHERE id = ?').get(animeId) as { episodi: number | null; stato_uscita: string | null }, episodiSuDisco(db, stagioni, animeId).get(animeId))
+  if (m) luoghi.find((l) => l.luogo === m.luogo)!.mancano = m.episodi
   return {
-    file: file.map(({ id, luogo, episodio, percorso }) => ({ id, luogo, episodio, nome: basename(percorso) })),
-    singoli: tutti.filter((f) => f.singolo).map((f) => ({ id: f.id, nome: basename(f.percorso), episodio: f.episodio })),
-    luoghi: luoghi.map((l) => ({ ...l, assenti: intervalli(l.mancano) })),
+    file: file.map(({ id, luogo, episodio, da, fino, percorso }) => ({ id, luogo, episodio, da, fino, nome: basename(percorso) })),
+    riepiloghi: (db.prepare(`SELECT f.id, f.luogo, f.percorso, c.episodio FROM collegamento_tutti c JOIN file f ON f.id = c.file_id
+      WHERE c.riepilogo = 1 AND c.anime_id = ? ORDER BY c.episodio, f.luogo DESC, f.percorso`).all(animeId) as { id: number; luogo: Luogo; percorso: string; episodio: number }[])
+      .map(({ percorso, ...f }) => ({ ...f, nome: basename(percorso) })),
+    singoli: tutti.filter((f) => f.singolo && f.episodio === f.da).map((f) => ({ id: f.id, nome: basename(f.percorso), episodio: f.episodio })),
+    luoghi: luoghi.map((l) => ({ ...l, assenti: scrivi(l.mancano) })),
+    // Più file per lo stesso episodio nello stesso posto: qualità o lingue diverse.
+    versioni: tutti.filter((f) => tutti.some((x) => x.id !== f.id && x.luogo === f.luogo && x.episodio === f.episodio))
+      .map(({ id, luogo, episodio, percorso }) => ({ id, luogo, episodio, nome: basename(percorso), dove: dirname(percorso).replace(/^@/, '') })),
+    dischi: dischiDi(db, animeId).map((d) => ({ stagione: d.stagione, nome: basename(d.percorso) })),
+    /** Tutti i file sono in cartelle in sola lettura: niente rinomina e niente spostamenti. */
+    soloLettura: tutti.length > 0 && tutti.every((f) => f.percorso.startsWith('@')),
   }
 }
 

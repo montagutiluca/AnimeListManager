@@ -208,3 +208,30 @@ test('spostamento: un file aperto in un altro programma non si copia e non si ce
   t.scrivi(t.radici.locale, PC[3], 'cambiato')
   await assert.rejects(vero.cestina(PC[3], c), { codice: 409 })
 })
+
+test('spostamento: su richiesta anche gli episodi non ancora visti', async () => {
+  const t = await prepara(PC, [])
+  const manda = (nonVisti?: boolean) => t.chiama('PUT', '/anime/1/archivia', { ...scelta, auto: false, sposta: true, ...(nonVisti !== undefined && { nonVisti }) })
+  assert.equal((await manda()).messi, 0)
+  assert.equal((await manda(false)).messi, 0)
+  const totale = (await t.chiama('GET', '/anime/1/archivia')).file.length
+  assert.ok(totale > 0)
+  assert.equal((await manda(true)).messi, totale)
+  await t.spostamenti.lavora()
+  assert.ok((await t.righe()).every((r: { fase: string }) => r.fase === 'fatto'))
+  assert.equal(t.pc().filter((f: string) => f.endsWith('.mp4')).length, 0)
+  assert.equal((t.db.prepare('SELECT episodio FROM visione WHERE id = ?').get(t.visione) as { episodio: number }).episodio, 0, 'restano da vedere')
+})
+
+test('file con più episodi: visto una volta li segna tutti, e si sposta intero', async () => {
+  const t = await prepara(['Alfa/Alfa - 01-02 - Inizio & Fine.mp4', 'Alfa/Alfa - 03.mp4'], ['A-D/Altro/Altro - 01.mp4'], { episodi: 3 })
+  const p = await t.chiama('GET', '/anime/1/archivia')
+  assert.deepEqual(p.file.map((f: any) => [f.episodio, f.nuovo, f.blocco]), [[1, 'Alfa - 01-02 - Inizio & Fine.mp4', null], [3, 'Alfa - 03.mp4', null]])
+  await t.chiama('PUT', '/anime/1/archivia', scelta)
+  t.visto(1); await t.spostamenti.lavora()
+  assert.equal((t.db.prepare('SELECT episodio FROM visione').get() as { episodio: number }).episodio, 2)
+  assert.deepEqual([t.nas()[0], t.pc()], ['A-D/Alfa/Alfa - 01-02 - Inizio & Fine.mp4', ['Alfa/Alfa - 03.mp4']])
+  assert.deepEqual((await t.file()).sort(), ['archivio 1', 'archivio 2', 'locale 3'])
+  await t.chiama('POST', '/archivio/scansiona')
+  assert.deepEqual((await t.file()).sort(), ['archivio 1', 'archivio 2', 'locale 3'])
+})

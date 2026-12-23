@@ -5,11 +5,12 @@ import { apriAccesso } from './accesso.ts'
 import { apriDb, convertiPercorsi, copiaGiornaliera } from './db.ts'
 import { aggiornaSchede, cercaPerId, salvaMedia } from './anilist.ts'
 import { creaTesti } from './tmdb.ts'
+import { creaAltri } from './altri.ts'
 import { aggiornaSerie } from './serie.ts'
 import { cercaTitoli } from './titoli.ts'
 import { creaApp } from './app.ts'
 import { completaAbbinamenti, scansionaTutto } from './archivio.ts'
-import { discoDiretto, RADICI_PC } from './disco.ts'
+import { discoDiretto, leggiAltre, RADICI_PC } from './disco.ts'
 import { creaPonte } from './ponte.ts'
 import { conUscite, creaUscite, daAvvisare } from './uscite.ts'
 import { leggiLista } from './lista.ts'
@@ -36,13 +37,16 @@ const riproduzione = creaRiproduzione(db, (visione, episodio) => archiviazione.d
 // Sul NAS i file del PC e VLC si raggiungono tramite l'aiutante.
 const archivio = process.env.ALM_ARCHIVIO ?? RADICI_PC.archivio
 const ponte = process.platform !== 'win32' || process.env.ALM_NAS === 'si' ? creaPonte(join(dati, 'aiutante.json')) : undefined
-const disco = ponte?.disco(archivio) ?? discoDiretto({ locale: process.env.ALM_LOCALE ?? RADICI_PC.locale, archivio }, undefined, async (s) => riproduzione.registra(s))
+// Film e telefilm: si vedono e si riproducono, non si toccano mai.
+const altre = leggiAltre(process.env.ALM_ALTRI)
+const disco = ponte?.disco(archivio, altre) ?? discoDiretto({ locale: process.env.ALM_LOCALE ?? RADICI_PC.locale, archivio }, undefined, async (s) => riproduzione.registra(s), undefined, altre)
 const archiviazione = creaArchiviazione(db, disco)
 
 const ORA = 3_600_000
 const titoli = () => cercaTitoli(db, cercaPerId).catch((e) => console.error('Ricerca dei titoli italiani non riuscita:', e.message))
 const serie = () => aggiornaSerie(db, cercaPerId).then(() => completaAbbinamenti(db)).catch((e) => console.error('Stagioni collegate non aggiornate:', e.message))
 const testi = creaTesti(db)
+const altri = creaAltri(db)
 const uscite = creaUscite(db)
 const sincro = creaSincro(db, {
   percorso: join(dati, 'anilist.json'),
@@ -68,9 +72,10 @@ async function manutenzione() {
   await serie()
   await titoli()
   await testi.aggiorna().catch((e) => console.error('Testi italiani non aggiornati:', e.message))
+  await altri.aggiorna()
 }
 
-await creaApp(db, { dist: join(radice, 'dist'), hostAmmessi, disco, ponte, testi, uscite, riproduzione, archiviazione, sincro, accesso, proxy: process.env.ALM_PROXY || undefined, hostHttps: process.env.ALM_HOST_HTTPS || undefined,
+await creaApp(db, { dist: join(radice, 'dist'), hostAmmessi, disco, ponte, testi, altri, uscite, riproduzione, archiviazione, sincro, accesso, proxy: process.env.ALM_PROXY || undefined, hostHttps: process.env.ALM_HOST_HTTPS || undefined,
   dopoAggiunta: (id) => {
     void serie()
     return Promise.all([titoli(), testi.uno(id).catch((e) => console.error('Testi italiani non scaricati:', e.message))])

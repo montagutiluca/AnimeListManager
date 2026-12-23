@@ -17,6 +17,7 @@ A personal, self-hosted anime list: what you have seen, which episode you are on
 - **Renaming** with Italian episode titles, and **moving** watched episodes from the PC to the NAS, checked by hash.
 - **New episodes**: badge, dedicated page and Windows notification.
 - **Missing seasons** of the series you follow.
+- **Films, TV series, cartoons and more** in their own section, with one card per series and data from TMDB. Extra folders are read-only; home videos are never looked up online.
 - **Yearly statistics.**
 - **Two-way AniList sync.**
 - **Import** from a list exported in MyAnimeList XML format.
@@ -49,7 +50,7 @@ Next steps, NAS setup and daily use: **[user guide](docs/guide.en.md)**.
 
 - Everything is in the `dati` folder: list, settings, daily backups. Git ignores it, together with `.env`.
 - On a PC the app only answers on that computer. When it is open to the network, a password is required.
-- Only anime IDs and titles (including what you search for) go to AniList, TMDB and Wikipedia. For new episodes it reads the public feeds of three web sites every 15 minutes. If you turn on AniList sync, it also sends states, episodes, rewatches and, if you choose so, ratings.
+- Only IDs and titles of anime, films and series (including what you search for) go to AniList, TMDB and Wikipedia. For new episodes it reads the public feeds of three web sites every 15 minutes. If you turn on AniList sync, it also sends states, episodes, rewatches and, if you choose so, ratings.
 - The app does not download or host videos. The web sites it can link to are independent from this project: check that you may use them in your country.
 
 ## Development

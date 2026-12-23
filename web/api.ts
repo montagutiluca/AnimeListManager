@@ -9,8 +9,24 @@ export const STATI: { id: Stato; nome: string }[] = [
 ]
 export const nomeStato = (s: Stato) => STATI.find((x) => x.id === s)!.nome
 
+/** Che cosa non è un anime. 'anime' resta il valore di tutto il resto. */
+export type Tipo = 'film' | 'telefilm' | 'cartone' | 'spettacolo' | 'documentario' | 'amatoriale'
+export const TIPI: { id: Tipo; nome: string; uno: string }[] = [
+  { id: 'film', nome: 'Film', uno: 'Film' },
+  { id: 'telefilm', nome: 'Telefilm', uno: 'Telefilm' },
+  { id: 'cartone', nome: 'Cartoni', uno: 'Cartone' },
+  { id: 'spettacolo', nome: 'Spettacoli', uno: 'Spettacolo' },
+  { id: 'documentario', nome: 'Documentari', uno: 'Documentario' },
+  { id: 'amatoriale', nome: 'Amatoriali', uno: 'Amatoriale' },
+]
+export const nomeTipo = (t: string | undefined) => TIPI.find((x) => x.id === t)?.uno ?? null
+
 export interface Anime {
   id: number
+  /** Assente finché il server non viene riavviato: allora sono tutti anime. */
+  tipo?: 'anime' | Tipo
+  /** Solo per le serie che non sono anime: gli episodi si contano di seguito, `primo` è il numero con cui comincia la stagione. */
+  stagioni?: { numero: number; episodi: number; primo: number }[] | null
   anilistId: number
   malId: number | null
   titolo: string
@@ -50,9 +66,13 @@ export interface Visione {
   amici: number[]
   anime: Anime
   luoghi: Luogo[]
+  /** Cartelle dei film e dei telefilm. */
+  cartelle?: string[]
+  /** Serie finita a cui mancano dei file. `luogo`: dove sta il grosso della serie. Assente finché il server non viene riavviato. */
+  mancano?: { luogo: Luogo; quanti: number; episodi: string } | null
   /** File del prossimo episodio da vedere, se c'è. */
   /** `nas`: lo stesso episodio sul NAS, che si vede anche dal telefono e da fuori casa. */
-  prossimo: { id: number; luogo: Luogo; nas: number | null } | null
+  prossimo: { id: number; luogo: Luogo; nas: number | null; fino?: number } | null
   link: { sito: string; nome: string; url: string }[]
   /** Punto in cui si è interrotto il prossimo episodio, in secondi. */
   ripresa: { secondi: number; durata: number } | null
@@ -76,6 +96,12 @@ export interface VoceSerie {
   stato_uscita: string | null; episodi: number | null; anno: number | null; copertina: string | null
 }
 export interface Episodio { numero: number; titolo: string | null; trama: string | null; inglese: number; data: string | null }
+/** Un riepilogo sta tra due episodi: 13,5 è "13R". Così non può mai valere come prossimo episodio. */
+export const dopo = (episodio: number) => episodio + 0.5
+export const numeroEpisodio = (n: number) => (Number.isInteger(n) ? String(n) : `${Math.floor(n)}R`)
+/** "65-66" per un file che contiene più episodi. */
+export const tratto = (da: number, fino = da) => (fino > da ? `${numeroEpisodio(da)}-${fino}` : numeroEpisodio(da))
+export const gliEpisodi = (da: number, fino = da) => `${fino > da ? 'gli episodi' : "l'episodio"} ${tratto(da, fino)}`
 export interface DatiScheda {
   sinossi: string | null
   sinossiInglese: boolean
@@ -85,7 +111,16 @@ export interface DatiScheda {
   incollati: { quanti: number; cerca: string }
   serie: VoceSerie[]
   relazioni: Relazione[]
-  file: { id: number; luogo: Luogo; episodio: number; nome: string }[]
+  /** Un file con più episodi compare una volta per ciascuno: `da` e `fino` sono il primo e l'ultimo. */
+  file: { id: number; luogo: Luogo; episodio: number; da?: number; fino?: number; nome: string }[]
+  /** Riepiloghi e speciali senza numero proprio ("13R"): si vedono dopo l'episodio indicato e non contano. Assente finché il server sul NAS non viene riavviato. */
+  riepiloghi?: { id: number; luogo: Luogo; episodio: number; nome: string }[]
+  /** Altri file dello stesso episodio. */
+  versioni?: { id: number; luogo: Luogo; episodio: number; nome: string; dove: string }[]
+  /** Immagini di dischi, che l'app non apre. */
+  dischi?: { stagione: number; nome: string }[]
+  /** File in cartelle che l'app non modifica. */
+  soloLettura?: boolean
   /** File collegati uno per uno, fuori dal loro gruppo. */
   singoli: { id: number; nome: string; episodio: number }[]
   luoghi: {
@@ -133,6 +168,27 @@ const FORMATI: Record<string, string> = {
 export const nomeFormato = (f: string | null) => (f ? FORMATI[f] ?? f : null)
 export const infoBreve = (formato: string | null, anno: number | null, episodi: number | null) =>
   [nomeFormato(formato), anno, episodi && (episodi === 1 ? '1 episodio' : `${episodi} episodi`)].filter(Boolean).join(' · ')
+
+export const altro = (a: Anime) => (a.tipo ?? 'anime') !== 'anime'
+/** Film, spettacolo o video unico: non ha episodi da contare. */
+export const unico = (a: Anime) => altro(a) && a.formato !== 'TV'
+/** "2x05" per le serie con le stagioni, altrimenti il numero dell'episodio. */
+export function sigla(a: Anime, n: number): string {
+  const s = Number.isInteger(n) ? a.stagioni?.find((x) => n >= x.primo && n < x.primo + x.episodi) : undefined
+  return s ? `${s.numero}x${String(n - s.primo + 1).padStart(2, '0')}` : numeroEpisodio(n)
+}
+/** Da mettere dopo un verbo: "Guarda l'episodio 2x05", "Guarda il film". */
+export function nomeEpisodi(a: Anime, da: number, fino = da): string {
+  if (unico(a)) return a.tipo === 'film' ? 'il film' : a.tipo === 'spettacolo' ? 'lo spettacolo' : a.tipo === 'documentario' ? 'il documentario' : 'il video'
+  if (!a.stagioni) return gliEpisodi(da, fino)
+  if (!Number.isInteger(da)) return 'lo speciale'
+  return fino > da ? `gli episodi ${sigla(a, da)}-${sigla(a, fino)}` : `l'episodio ${sigla(a, da)}`
+}
+export function infoAnime(a: Anime): string {
+  if (!altro(a)) return infoBreve(a.formato, a.anno, a.episodi)
+  const s = a.stagioni?.length ?? 0
+  return [nomeTipo(a.tipo), a.anno, s > 0 && (s === 1 ? '1 stagione' : `${s} stagioni`), !unico(a) && a.episodi && (a.episodi === 1 ? '1 episodio' : `${a.episodi} episodi`)].filter(Boolean).join(' · ')
+}
 
 const relativo = new Intl.RelativeTimeFormat('it', { numeric: 'auto' })
 export function tempo(ms: number): string {

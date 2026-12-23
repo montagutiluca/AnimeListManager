@@ -1,6 +1,7 @@
 import { DatabaseSync, backup } from 'node:sqlite'
 import { mkdirSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
+import { leggiPercorso } from './nomi.ts'
 
 export type DB = DatabaseSync
 
@@ -166,14 +167,6 @@ CREATE TABLE IF NOT EXISTS file_singolo (
   PRIMARY KEY (luogo, percorso)
 );
 CREATE INDEX IF NOT EXISTS file_singolo_anime ON file_singolo(anime_id);
--- Tutti i file collegati, uno per uno, con l'episodio dell'anime a cui corrispondono.
-CREATE VIEW IF NOT EXISTS collegamento AS
-  SELECT f.id AS file_id, s.anime_id, s.episodio, 0 AS da, 0 AS scarto, 1 AS singolo
-  FROM file_singolo s JOIN file f ON f.luogo = s.luogo AND f.percorso = s.percorso
-  UNION ALL
-  SELECT f.id, b.anime_id, COALESCE(f.episodio - b.scarto, 1), b.da, b.scarto, 0
-  FROM abbinamento b JOIN file f ON f.gruppo = b.gruppo AND (f.episodio IS NULL OR f.episodio BETWEEN b.da AND b.a)
-  WHERE b.anime_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM file_singolo s WHERE s.luogo = f.luogo AND s.percorso = f.percorso);
 -- Serie come compaiono sui siti, con l'ID letto dalla loro pagina.
 CREATE TABLE IF NOT EXISTS serie_sito (
   sito TEXT NOT NULL,
@@ -240,6 +233,25 @@ CREATE TABLE IF NOT EXISTS visto (
   il INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS visto_visione ON visto(visione_id);
+-- Altri video. Stagioni di una serie: gli episodi si contano di seguito, qui c'è quanti ne ha ciascuna.
+-- tmdb: quanti ne risultano su TMDB; scelti: numero scritto a mano, ha la precedenza.
+CREATE TABLE IF NOT EXISTS stagione_video (
+  anime_id INTEGER NOT NULL REFERENCES anime(id) ON DELETE CASCADE,
+  numero INTEGER NOT NULL,
+  episodi INTEGER NOT NULL,
+  tmdb INTEGER,
+  scelti INTEGER,
+  PRIMARY KEY (anime_id, numero)
+);
+-- Opere trovate nelle cartelle e non ancora confermate, con l'esito della ricerca.
+CREATE TABLE IF NOT EXISTS opera (
+  chiave TEXT PRIMARY KEY,
+  stato TEXT NOT NULL CHECK (stato IN ('cercata','dopo','ignorata')),
+  dati TEXT NOT NULL DEFAULT '{}',
+  il INTEGER NOT NULL
+);
+-- Gruppi delle cartelle degli anime che anime non sono.
+CREATE TABLE IF NOT EXISTS gruppo_video (gruppo TEXT PRIMARY KEY);
 -- AniList: ultimo stato concordato per ogni voce, visto dall'app (mio) e da AniList (suo). mio NULL = lasciata solo su AniList.
 -- Senza legame con anime: serve anche dopo un'eliminazione.
 CREATE TABLE IF NOT EXISTS sincro (
@@ -259,7 +271,25 @@ CREATE TABLE IF NOT EXISTS sincro_registro (
   prima TEXT,
   dopo TEXT NOT NULL
 );
-PRAGMA user_version = 12;
+`
+
+// `collegamento`: tutti i file collegati, uno per uno, con l'episodio dell'anime a cui corrispondono.
+// I riepiloghi ("13R") stanno a parte: non sono episodi, non contano e non si rinominano da soli.
+// Un file con più episodi ("65-66") è una riga sola: `fino` è l'ultimo che contiene.
+const VISTE = `
+DROP VIEW IF EXISTS collegamento;
+DROP VIEW IF EXISTS collegamento_tutti;
+CREATE VIEW collegamento_tutti AS
+  SELECT f.id AS file_id, s.anime_id, s.episodio, 0 AS da, 0 AS scarto, 1 AS singolo, f.riepilogo,
+    s.episodio + COALESCE(f.fino - f.episodio, 0) AS fino
+  FROM file_singolo s JOIN file f ON f.luogo = s.luogo AND f.percorso = s.percorso
+  UNION ALL
+  SELECT f.id, b.anime_id, COALESCE(f.episodio - b.scarto, 1), b.da, b.scarto, 0, f.riepilogo,
+    COALESCE(MIN(f.fino, b.a) - b.scarto, f.episodio - b.scarto, 1)
+  FROM abbinamento b JOIN file f ON f.gruppo = b.gruppo AND (f.episodio IS NULL OR f.episodio BETWEEN b.da AND b.a)
+  WHERE b.anime_id IS NOT NULL AND f.percorso NOT LIKE '%.iso' AND NOT EXISTS (SELECT 1 FROM file_singolo s WHERE s.luogo = f.luogo AND s.percorso = f.percorso);
+CREATE VIEW collegamento AS SELECT file_id, anime_id, episodio, da, scarto, singolo, fino FROM collegamento_tutti WHERE riepilogo = 0;
+PRAGMA user_version = 15;
 `
 
 export function apriDb(percorso: string): DB {
@@ -283,6 +313,20 @@ export function apriDb(percorso: string): DB {
     // Gli episodi si riscaricano per sapere quali titoli sono in inglese.
     db.exec('ALTER TABLE episodio ADD COLUMN titolo_en INTEGER NOT NULL DEFAULT 0; UPDATE tmdb SET scaricato_il = 0;')
   }
+  const manca = (tabella: string, colonna: string) => !(db.prepare(`PRAGMA table_info(${tabella})`).all() as { name: string }[]).some((c) => c.name === colonna)
+  if (manca('file', 'riepilogo')) db.exec('ALTER TABLE file ADD COLUMN riepilogo INTEGER NOT NULL DEFAULT 0;')
+  if (manca('file', 'fino')) {
+    db.exec('ALTER TABLE file ADD COLUMN fino INTEGER;')
+    const scrivi = db.prepare('UPDATE file SET fino = ? WHERE id = ?')
+    transazione(db, () => {
+      for (const f of db.prepare('SELECT id, percorso FROM file').all() as { id: number; percorso: string }[]) scrivi.run(leggiPercorso(f.percorso)?.fino ?? null, f.id)
+    })
+  }
+  if (manca('spostamento', 'comunque')) db.exec('ALTER TABLE spostamento ADD COLUMN comunque INTEGER NOT NULL DEFAULT 0;')
+  // Tutto ciò che non è un anime ha un tipo diverso e un anilist_id negativo: così non finisce mai su AniList.
+  if (manca('anime', 'tipo')) db.exec("ALTER TABLE anime ADD COLUMN tipo TEXT NOT NULL DEFAULT 'anime'; ALTER TABLE anime ADD COLUMN scelte TEXT NOT NULL DEFAULT '{}';")
+  const { user_version } = db.prepare('PRAGMA user_version').get() as { user_version: number }
+  if (user_version < 15) db.exec(VISTE)
   return db
 }
 
@@ -297,6 +341,8 @@ export function convertiPercorsi(db: DB, separatore: string) {
 }
 
 export function transazione<T>(db: DB, fn: () => T): T {
+  // Dentro un'altra transazione se ne fa parte: si conferma o si annulla tutto insieme.
+  if (db.isTransaction) return fn()
   db.exec('BEGIN IMMEDIATE')
   try {
     const esito = fn()

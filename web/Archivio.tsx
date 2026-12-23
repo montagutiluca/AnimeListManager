@@ -22,7 +22,7 @@ const SCHEDE: [StatoGruppo, string][] = [
 ]
 const semplice = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 
-export function Archivio({ visioni, chiudi, carica }: { visioni: Visione[]; chiudi: () => void; carica: () => Promise<void> }) {
+export function Archivio({ visioni, chiudi, carica, conAltri }: { conAltri: boolean; visioni: Visione[]; chiudi: () => void; carica: () => Promise<void> }) {
   const [dati, setDati] = useState<Dati | null>(null)
   const [scheda, setScheda] = useState<StatoGruppo>('proposto')
   const [cerca, setCerca] = useState('')
@@ -46,6 +46,9 @@ export function Archivio({ visioni, chiudi, carica }: { visioni: Visione[]; chiu
     setFileScelto(null)
     setGiro((n) => n + 1)
   }
+  const [spostati, setSpostati] = useState<string[]>([])
+  /** Manda i gruppi tra gli altri video, o li riporta qui. */
+  const nonAnime = (gruppi: string[], si = true) => esegui(async () => { mostra(await chiama<Dati>('POST', '/altri/gruppi', { gruppi, si })); setSpostati(si ? gruppi : []) })
   const annulla = (gruppo: string) => esegui(async () => mostra(await chiama<Dati>('POST', '/archivio/annulla', { gruppo })))
   const spunta = (id: string, si: boolean) => {
     const n = new Set(scelti)
@@ -93,6 +96,7 @@ export function Archivio({ visioni, chiudi, carica }: { visioni: Visione[]; chiu
                 <button disabled={occupato} aria-expanded={inModifica === g.id} onClick={() => setInModifica(inModifica === g.id ? null : g.id)}>
                   {g.stato === 'senza' ? 'Scegli' : 'Cambia'}
                 </button>
+                {conAltri && g.stato === 'senza' && <button disabled={occupato} aria-label={`${g.nome}: non è un anime, sposta tra gli altri video`} onClick={() => nonAnime([g.id])}>Non è un anime</button>}
                 <button disabled={occupato} onClick={() => abbina([{ gruppo: g.id, animeId: null }])}>Ignora</button>
               </>}
         </div>
@@ -123,6 +127,7 @@ export function Archivio({ visioni, chiudi, carica }: { visioni: Visione[]; chiu
       </div>
       {errore}
       {occupato && <p role="status">{dati ? 'Un momento…' : 'Leggo l\'elenco dei file…'}</p>}
+      {spostati.length > 0 && <p className="riuscito" role="status">{spostati.length === 1 ? 'Spostato' : `${spostati.length} spostati`} in Altri video, tra i file da abbinare. <button className="collegamento" disabled={occupato} onClick={() => nonAnime(spostati, false)}>Annulla</button></p>}
       {dati && <>
         <div className="stati" role="group" aria-label="Abbinamenti">
           {SCHEDE.map(([id, nome]) => (
@@ -172,7 +177,7 @@ export function Archivio({ visioni, chiudi, carica }: { visioni: Visione[]; chiu
             <ul className="righe abbinamenti">{dubbi.map(riga)}</ul>
           </section>}
         </> : <>
-          {scheda === 'senza' && visibili.length > 0 && <p className="tenue">Anime che non sono nella tua lista, oppure film e serie di altro tipo. Puoi ignorarne molti insieme con le caselle.</p>}
+          {scheda === 'senza' && visibili.length > 0 && <p className="tenue">Anime che non sono nella tua lista, oppure film e serie di altro tipo. Con le caselle puoi {conAltri ? 'spostarne o ' : ''}ignorarne molti insieme.</p>}
           <ul className="righe abbinamenti">{visibili.map(riga)}</ul>
         </>}
 
@@ -180,7 +185,10 @@ export function Archivio({ visioni, chiudi, carica }: { visioni: Visione[]; chiu
           <div className="conferma">
             {scheda === 'proposto'
               ? <button className="primario" disabled={occupato || !attivi.length} onClick={() => abbina(attivi.map((g) => ({ gruppo: g.id, animeId: g.parti[0].animeId })))}>Conferma ({attivi.length})</button>
-              : <button className="primario" disabled={occupato || !attivi.length} onClick={() => abbina(attivi.map((g) => ({ gruppo: g.id, animeId: null })))}>Ignora ({attivi.length})</button>}
+              : <>
+                  {conAltri && <button className="primario" disabled={occupato || !attivi.length} onClick={() => nonAnime(attivi.map((g) => g.id))}>Non sono anime ({attivi.length})</button>}
+                  <button className={conAltri ? '' : 'primario'} disabled={occupato || !attivi.length} onClick={() => abbina(attivi.map((g) => ({ gruppo: g.id, animeId: null })))}>Ignora ({attivi.length})</button>
+                </>}
             <span className="tenue">Collegare i file non li modifica.</span>
           </div>
         )}

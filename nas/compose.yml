@@ -20,11 +20,16 @@ services:
       ALM_PROXY: 172.29.77.2
       ALM_DATI: /dati
       ALM_ARCHIVIO: /cartoni
+      # Facoltativo: cartelle di film e telefilm, per la sezione Altri video. Vanno anche tra i volumi.
+      ALM_ALTRI: Film=/film,Telefilm=/telefilm
     volumes:
       - /share/Container/anime-list-manager/app:/app:ro
       - /share/Container/anime-list-manager/dati:/dati
       # Scrittura necessaria per rinominare i file e per lo spostamento degli episodi visti.
       - /share/Anime:/cartoni
+      # In sola lettura: l'app non può modificarle.
+      - /share/Film:/film:ro
+      - /share/Telefilm:/telefilm:ro
     read_only: true
     tmpfs:
       - /tmp

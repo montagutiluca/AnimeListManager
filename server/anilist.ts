@@ -129,7 +129,7 @@ export function salvaMedia(db: DB, m: Media, titolo?: string): number {
 /** Aggiorna le serie non concluse più vecchie di `etaMax` ms; quelle concluse ogni settimana, per scoprire i nuovi seguiti. */
 export async function aggiornaSchede(db: DB, cerca: CercaPerId, etaMax: number): Promise<number> {
   const righe = db.prepare(`SELECT anilist_id FROM anime
-    WHERE COALESCE(stato_uscita,'') NOT IN ('FINISHED','CANCELLED') AND aggiornato_il <= ? OR aggiornato_il <= ?`)
+    WHERE tipo = 'anime' AND (COALESCE(stato_uscita,'') NOT IN ('FINISHED','CANCELLED') AND aggiornato_il <= ? OR aggiornato_il <= ?)`)
     .all(Date.now() - etaMax, Date.now() - 7 * 86_400_000) as { anilist_id: number }[]
   if (!righe.length) return 0
   const media = await cerca('id_in', righe.map((r) => r.anilist_id))

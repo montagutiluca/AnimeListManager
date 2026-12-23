@@ -5,6 +5,7 @@ import type { Disco, Luogo } from './disco.ts'
 import { titoliIncollati } from './titoliEpisodi.ts'
 import { ErroreDati } from './errori.ts'
 import { dividiTitolo, leggiPercorso, pezziNome, VIDEO } from './nomi.ts'
+import { leggiStagioni, stagioneDi } from './stagioniVideo.ts'
 import { TITOLO } from './titoli.ts'
 
 /*
@@ -14,15 +15,27 @@ import { TITOLO } from './titoli.ts'
 
 interface File {
   id: number; luogo: Luogo; percorso: string; gruppo: string; episodio: number | null; extra: number
+  /** Episodio dell'anime a cui il file è collegato: in un file collegato da solo può non essere quello scritto nel nome. */
+  collegato: number
   da: number; scarto: number; singolo: number; titolo: string | null; inglese: number | null
+  /** Solo per le serie che non sono anime, che hanno più stagioni nella stessa scheda. */
+  stagione: number | null
 }
 
-const fileDellAnime = (db: DB, animeId: number) => db.prepare(`SELECT f.id, f.luogo, f.percorso, f.gruppo, f.episodio, f.extra, b.da, b.scarto, b.singolo,
+const fileDellAnime = (db: DB, animeId: number): File[] => {
+  const stagioni = leggiStagioni(db, animeId).get(animeId) ?? []
+  const file = db.prepare(`SELECT f.id, f.luogo, f.percorso, f.gruppo, f.episodio, f.extra, b.episodio AS collegato, b.da, b.scarto, b.singolo,
     COALESCE(c.titolo, e.titolo) AS titolo, c.titolo IS NULL AND e.titolo_en AS inglese
   FROM collegamento b JOIN file f ON f.id = b.file_id AND (b.singolo OR f.episodio IS NOT NULL)
   LEFT JOIN episodio e ON e.anime_id = b.anime_id AND e.numero = b.episodio
   LEFT JOIN titolo_episodio c ON c.anime_id = b.anime_id AND c.numero = b.episodio
-  WHERE b.anime_id = ? ORDER BY f.luogo DESC, f.episodio, f.percorso`).all(animeId) as unknown as File[]
+  WHERE b.anime_id = ? AND substr(f.percorso, 1, 1) <> '@' ORDER BY f.luogo DESC, f.episodio, f.percorso`).all(animeId) as unknown as File[]
+  // Il numero di stagione si scrive solo se il file è numerato dentro la sua stagione, non di seguito.
+  return file.map((f) => {
+    const sua = stagioni.length > 1 ? stagioneDi(stagioni, f.collegato) : undefined
+    return { ...f, stagione: sua && f.episodio === f.collegato - sua.primo + 1 ? sua.numero : null }
+  })
+}
 
 /** Toglie ciò che Windows non ammette in un nome. */
 export const pulito = (s: string) => s.replace(/\s*:\s*/g, ' - ').replace(/["“”]/g, "'").replace(/[\\/|]/g, '-').replace(/[<>?*\x00-\x1f]/g, '')
@@ -34,18 +47,33 @@ function serieOrdinata(f: File): string | null {
   return /\S - $/.test(p.prima) && !p.prima.includes('_') && p.serie ? p.serie : null
 }
 
-function proponi(disco: Disco, f: File, predefinito: string, serie: string, etichette: boolean): string {
-  const p = pezziNome(basename(f.percorso))!
-  let nome = pulito(serie) || serieOrdinata(f) || pulito(predefinito)
+const proponi = (disco: Disco, f: File, predefinito: string, serie: string, etichette: boolean) =>
+  componi(disco, f, pezziNome(basename(f.percorso)), serieOrdinata(f) ?? predefinito, serie, etichette)
+
+function componi(disco: Disco, f: File, pezzi: ReturnType<typeof pezziNome>, predefinito: string, serie: string, etichette: boolean): string {
+  const letti = pezzi ?? { stagione: null, cifre: '', etichette: [], fino: 0, titolo: '' }
+  const p = { ...letti, stagione: letti.stagione ?? f.stagione }
+  // "65-66": i numeri in più restano, e resta il titolo già scritto perché quello di un episodio solo non basta.
+  const altri = pezzi ? pezzi.fino - Number(pezzi.cifre) : 0
+  let nome = pulito(serie) || pulito(predefinito)
   if (p.stagione !== null) nome = dividiTitolo(nome).base || nome
-  const numero = (p.stagione !== null ? `${p.stagione}x` : '') + String(f.episodio).padStart(Math.max(2, p.cifre.length), '0')
+  const numero = (p.stagione !== null ? `${p.stagione}x` : '') + Array.from({ length: altri + 1 }, (_, i) => String(f.episodio! + i).padStart(Math.max(2, p.cifre.length), '0')).join('-')
   const coda = etichette ? p.etichette.map((e) => ` [${e}]`).join('') : ''
   const inizio = `${nome} - ${numero}`
-  const titolo = f.titolo ? ` - ${pulito(f.titolo)}` : ''
+  const testo = altri ? p.titolo : f.titolo
+  const titolo = testo ? ` - ${pulito(testo)}` : ''
   // Windows non apre volentieri percorsi oltre 259 caratteri: se serve si accorcia il titolo, tra una parola e l'altra.
   const spazio = Math.min(180, 253 - disco.percorsi[f.luogo].length - dirname(f.percorso).length) - inizio.length - coda.length
   const corto = titolo.length <= spazio ? titolo : titolo.slice(0, Math.max(0, spazio)).replace(/[\s,.;-]*\s\S*$/, '')
   return inizio + corto + coda
+}
+
+/** Un file collegato da solo a un altro episodio prende quel numero. Il titolo che ha già resta: era giusto, sbagliato era il numero. */
+function rinumera(disco: Disco, f: File, predefinito: string, serie: string, etichette: boolean): string {
+  const attuale = basename(f.percorso, extname(f.percorso))
+  const p = pezziNome(basename(f.percorso))
+  const titolo = (p ? p.titolo : / - (.*\p{L}{2}.*)$/u.exec(attuale.replace(/^.*?(?= - )/, ''))?.[1]) || f.titolo
+  return componi(disco, { ...f, episodio: f.collegato, titolo }, p, (p && serieOrdinata(f)) || predefinito, serie, etichette)
 }
 
 /** Motivo per cui il nuovo nome non si può usare, oppure null. `vicini` sono i nomi presenti nella cartella. */
@@ -63,7 +91,8 @@ function controlla(db: DB, disco: Disco, f: File, nome: string, vicini: string[]
     if (a.toLowerCase() !== da.toLowerCase() && occupati.has(a.toLowerCase())) return `Esiste già un file chiamato "${a}"`
   }
   const l = leggiPercorso(nuovo)
-  if (!l || l.episodio !== f.episodio || Number(l.extra) !== f.extra) return 'Con questo nome l\'app non riconoscerebbe più il numero dell\'episodio'
+  const numeri = f.singolo ? [f.episodio, f.collegato] : [f.episodio]
+  if (!l || !l.riepilogo && !numeri.includes(l.episodio) || Number(l.extra) !== f.extra) return 'Con questo nome l\'app non riconoscerebbe più il numero dell\'episodio'
   const gruppo = chiaveGruppo(f.luogo, l)
   // Un file collegato da solo si porta dietro il collegamento, qualunque nome abbia.
   if (gruppo !== f.gruppo && !f.singolo) {
@@ -94,8 +123,16 @@ async function leggiVicini(disco: Disco, file: { luogo: Luogo; percorso: string 
   return (f: { luogo: Luogo; percorso: string }) => cartelle.get(chiave(f))!
 }
 
+const insolito = (p: ReturnType<typeof pezziNome>) => (p?.intermedio ? 'È un episodio intermedio, per esempio 9.5: scrivi il nome a mano'
+  : p?.doppio && p.fino === Number(p.cifre) ? 'Il file contiene più episodi: scrivi il nome a mano' : null)
+
+interface Riga {
+  id: number; luogo: Luogo; attuale: string; nuovo: string; estensione: string; accompagna: number; blocco: string | null
+  nota: 'titolo' | 'senza' | 'inglese' | 'numero' | null
+}
+
 export async function anteprima(db: DB, disco: Disco, animeId: number, o: { serie: string; etichette: boolean }) {
-  const anime = db.prepare(`SELECT ${TITOLO} AS titolo FROM anime a WHERE id = ?`).get(animeId) as { titolo: string } | undefined
+  const anime = db.prepare(`SELECT ${TITOLO} AS titolo, episodi FROM anime a WHERE id = ?`).get(animeId) as { titolo: string; episodi: number | null } | undefined
   if (!anime) throw new ErroreDati('Anime non trovato', 404)
   const file = fileDellAnime(db, animeId)
   const vicini = await leggiVicini(disco, file)
@@ -103,8 +140,17 @@ export async function anteprima(db: DB, disco: Disco, animeId: number, o: { seri
   // I file nuovi prendono il nome usato dagli altri dello stesso gruppo.
   const usati = new Map<string, string>()
   for (const f of file.filter((f) => !f.singolo)) { const s = serieOrdinata(f); if (s && !usati.has(f.gruppo)) usati.set(f.gruppo, s) }
-  const righe = file.flatMap((f) => {
+  const righe = file.flatMap((f): Riga[] => {
     const attuale = basename(f.percorso)
+    // Film e speciali hanno nomi propri. Negli altri casi il collegamento dice qual è il numero giusto.
+    if (f.singolo && !f.extra && anime.episodi !== 1) {
+      if (f.episodio === f.collegato) { aPosto++; return [] }
+      const nuovo = rinumera(disco, f, usati.get(f.gruppo) ?? usati.values().next().value ?? anime.titolo, o.serie, o.etichette)
+      return [{
+        id: f.id, luogo: f.luogo, attuale, nuovo, estensione: extname(attuale), accompagna: coppie(attuale, nuovo, vicini(f)).length - 1,
+        blocco: insolito(pezziNome(attuale)) ?? controlla(db, disco, f, nuovo, vicini(f)), nota: 'numero',
+      }]
+    }
     if (f.singolo) {
       return [{
         id: f.id, luogo: f.luogo, attuale, nuovo: basename(attuale, extname(attuale)), estensione: extname(attuale), accompagna: 0,
@@ -114,10 +160,10 @@ export async function anteprima(db: DB, disco: Disco, animeId: number, o: { seri
     const p = pezziNome(attuale)!
     const nuovo = proponi(disco, f, usati.get(f.gruppo) ?? anime.titolo, o.serie, o.etichette)
     if (nuovo + extname(attuale) === attuale) { aPosto++; return [] }
-    const blocco = p.intermedio ? 'È un episodio intermedio, per esempio 9.5: scrivi il nome a mano' : p.doppio ? 'Il file contiene più episodi: scrivi il nome a mano' : controlla(db, disco, f, nuovo, vicini(f))
+    const blocco = insolito(p) ?? controlla(db, disco, f, nuovo, vicini(f))
     return [{
       id: f.id, luogo: f.luogo, attuale, nuovo, estensione: extname(attuale), accompagna: coppie(attuale, nuovo, vicini(f)).length - 1, blocco,
-      nota: p.titolo ? 'titolo' as const : !f.titolo ? 'senza' as const : f.inglese ? 'inglese' as const : null,
+      nota: p.titolo ? 'titolo' : !f.titolo ? 'senza' : f.inglese ? 'inglese' : null,
     }]
   })
   const u = db.prepare(`SELECT r.lotto, r.fatta_il AS quando, count(*) AS file FROM rinomina r WHERE r.anime_id = ? AND r.annullata = 0
@@ -143,8 +189,8 @@ function aggiornaFile(db: DB, luogo: Luogo, da: string, a: string) {
     // Le regole del vecchio gruppo restano: i prossimi episodi scaricati continuano a collegarsi da soli.
     db.prepare('INSERT INTO abbinamento (gruppo, da, a, anime_id, scarto) SELECT ?, da, a, anime_id, scarto FROM abbinamento WHERE gruppo = ?').run(gruppo, f.gruppo)
   }
-  db.prepare('UPDATE file SET percorso=?, gruppo=?, nome=?, cartella=?, stagione=?, extra=?, episodio=? WHERE id=?')
-    .run(a, gruppo, l.nome, l.cartella, l.stagione, l.extra ? 1 : 0, l.episodio, f.id)
+  db.prepare('UPDATE file SET percorso=?, gruppo=?, nome=?, cartella=?, stagione=?, extra=?, episodio=?, riepilogo=?, fino=? WHERE id=?')
+    .run(a, gruppo, l.nome, l.cartella, l.stagione, l.extra ? 1 : 0, l.episodio, l.riepilogo ? 1 : 0, l.fino, f.id)
 }
 
 export function rinomina(db: DB, disco: Disco, animeId: number, scelte: { id: number; nome: string }[]) {

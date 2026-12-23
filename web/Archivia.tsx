@@ -6,7 +6,7 @@ interface Dati {
   cartella: string; serie: string; etichette: boolean; confermata: boolean; auto: boolean; esiste: boolean; cartelle: string[]; radice: string
   file: { id: number; episodio: number; attuale: string; nuovo: string; blocco: string | null; visto: boolean }[]
 }
-const quanti = (n: number) => (n === 1 ? '1 episodio visto' : `${n} episodi visti`)
+const quanti = (n: number) => (n === 1 ? '1 episodio' : `${n} episodi`)
 
 /** Scelta della cartella sul NAS, una volta per serie. */
 export function Archivia({ animeId, titolo, chiudi, carica }: { animeId: number; titolo: string; chiudi: () => void; carica: () => Promise<void> }) {
@@ -15,6 +15,7 @@ export function Archivia({ animeId, titolo, chiudi, carica }: { animeId: number;
   const [serie, setSerie] = useState('')
   const [etichette, setEtichette] = useState(false)
   const [auto, setAuto] = useState(true)
+  const [nonVisti, setNonVisti] = useState(false)
   const { errore, occupato, esegui } = useAzione(carica)
 
   const leggi = async (q: Record<string, string> = {}) => {
@@ -28,11 +29,12 @@ export function Archivia({ animeId, titolo, chiudi, carica }: { animeId: number;
   }, [])
   const prova = (e = etichette) => esegui(() => leggi({ cartella, serie, etichette: String(e) }))
   const salva = (sposta: boolean) => esegui(async () => {
-    await chiama('PUT', `/anime/${animeId}/archivia`, { cartella, serie, etichette, auto, sposta })
+    await chiama('PUT', `/anime/${animeId}/archivia`, { cartella, serie, etichette, auto, sposta, nonVisti })
     chiudi()
   })
   const cambiata = dati !== null && cartella.trim() !== dati.cartella
-  const pronti = dati?.file.filter((f) => f.visto && !f.blocco).length ?? 0
+  const pronti = dati?.file.filter((f) => (f.visto || nonVisti) && !f.blocco).length ?? 0
+  const daVedere = dati?.file.filter((f) => !f.visto && !f.blocco).length ?? 0
 
   return (
     <Finestra titolo="Sposta sul NAS" chiudi={chiudi} larga>
@@ -64,6 +66,12 @@ export function Archivia({ animeId, titolo, chiudi, carica }: { animeId: number;
             ))}
           </ul>
         ) : <p className="tenue">Sul PC non ci sono episodi di questa serie.</p>}
+        {daVedere > 0 && (
+          <label className="in-linea">
+            <input type="checkbox" checked={nonVisti} disabled={occupato} onChange={(e) => setNonVisti(e.target.checked)} />
+            Sposta anche gli episodi non ancora visti ({daVedere}), per guardarli da fuori casa
+          </label>
+        )}
         <label className="in-linea">
           <input type="checkbox" checked={auto} disabled={occupato} onChange={(e) => setAuto(e.target.checked)} />
           D'ora in poi sposta da solo ogni episodio visto in VLC, 5 minuti dopo

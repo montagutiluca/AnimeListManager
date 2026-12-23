@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { chiama, nomeLuogo, type FileTrovato, type Visione } from './api.ts'
+import { altro, chiama, nomeLuogo, type FileTrovato, type Visione } from './api.ts'
 
 /** Elenco dei file che contengono le parole cercate. `giro` cambia quando i collegamenti vanno riletti. */
 export function FileSingoli({ testo, giro, azioni, trovati }: {
@@ -47,7 +47,7 @@ export function CollegaFile({ v, occupato, esegui, fatto }: {
   const collega = (f: FileTrovato) => esegui(async () => {
     setNota('')
     const r = await chiama<{ episodio: number }>('PUT', `/file/${f.id}/anime`, { animeId: v.anime_id, episodio: Number(episodio) > 0 ? Number(episodio) : null })
-    setNota(`Collegato come episodio ${r.episodio}: ${f.nome}`)
+    setNota(altro(v.anime) ? `Collegato: ${f.nome}` : `Collegato come episodio ${r.episodio}: ${f.nome}`)
     setEpisodio('')
     setGiro((n) => n + 1)
     await fatto()
@@ -56,7 +56,7 @@ export function CollegaFile({ v, occupato, esegui, fatto }: {
     <details onToggle={(e) => setAperto(e.currentTarget.open)}>
       <summary>Collega un singolo file</summary>
       {aperto && <div className="correzioni">
-        <p className="tenue">Per film e OAV che tieni nella cartella di una stagione. Il file non viene spostato.</p>
+        <p className="tenue">{altro(v.anime) ? 'Per aggiungere un\'altra versione, per esempio con una lingua diversa. ' : 'Per film e OAV che tieni nella cartella di una stagione. '}Il file non viene spostato.</p>
         <label>Parole nel nome del file o della cartella
           <input type="search" value={testo} onChange={(e) => setTesto(e.target.value)} />
         </label>

@@ -15,6 +15,7 @@ Una lista di anime personale, che tieni in casa tua: che cosa hai visto, a che e
 - **Rinomina** con i titoli italiani degli episodi e **spostamento** di quelli visti dal PC al NAS, con controllo della copia.
 - **Nuovi episodi**: etichetta, pagina dedicata e notifica di Windows.
 - **Stagioni che mancano** alle serie che segui.
+- **Film, telefilm, cartoni e altro** in una sezione a parte, con una scheda per serie e i dati di TMDB. Le cartelle aggiuntive sono in sola lettura; i video di casa non vengono mai cercati su internet.
 - **Statistiche** per anno.
 - **Sincronizzazione con AniList** nei due versi.
 - **Importazione** di una lista esportata in formato XML di MyAnimeList.
@@ -47,7 +48,7 @@ Primi passi, installazione sul NAS e uso di tutti i giorni: **[guida d'uso](docs
 
 - Sta tutto nella cartella `dati`: lista, impostazioni, copie giornaliere. Git la ignora, insieme a `.env`.
 - Sul PC l'app risponde solo a quel computer. Quando è aperta alla rete la password è obbligatoria.
-- Verso AniList, TMDB e Wikipedia partono solo ID e titoli degli anime, comprese le ricerche. Per i nuovi episodi legge ogni 15 minuti gli elenchi pubblici di tre siti. Se attivi la sincronizzazione, ad AniList arrivano anche stati, episodi, rewatch e, se vuoi, i voti.
+- Verso AniList, TMDB e Wikipedia partono solo ID e titoli di anime, film e serie, comprese le ricerche. Per i nuovi episodi legge ogni 15 minuti gli elenchi pubblici di tre siti. Se attivi la sincronizzazione, ad AniList arrivano anche stati, episodi, rewatch e, se vuoi, i voti.
 - L'app non scarica e non ospita video. I siti a cui può rimandare sono indipendenti da questo progetto: verifica di poterli usare nel tuo Paese.
 
 ## Sviluppo

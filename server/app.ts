@@ -7,7 +7,7 @@ import type { DB } from './db.ts'
 import { ErroreDati } from './errori.ts'
 import { aggiornaSchede, cercaPerId, cercaPerTitolo, salvaMedia, type CercaPerId } from './anilist.ts'
 import {
-  STATI, avanza, creaVisione, eliminaVisione, leggiLista, leggiScheda, modificaVisione, ripristina,
+  STATI, avanza, creaVisione, eliminaVisione, leggiLista, leggiScheda, modificaInsieme, modificaVisione, ripristina,
   type Modifica, type Posizione, type Stato,
 } from './lista.ts'
 import {
@@ -19,6 +19,7 @@ import { ROTTA_VIDEO, rotteVideo } from './video.ts'
 import { conRipresa, creaRiproduzione, type Riproduzione } from './riproduzione.ts'
 import { creaArchiviazione, type Archiviazione, type Destinazione } from './archiviazione.ts'
 import { conUscite, creaUscite, type Uscite } from './uscite.ts'
+import { TIPI, cartelleAltri, creaAltri, elencoOpere, type Altri, type Scelta, type Tipo } from './altri.ts'
 import { creaTesti, impostaSinossi, impostaTmdb, testiDi, type Testo } from './tmdb.ts'
 import { ignoraMancante, leggiMancanti, serieDi } from './serie.ts'
 import { annullaRinomina, anteprima, rinomina } from './rinomina.ts'
@@ -42,9 +43,10 @@ const data = { type: ['integer', 'null'] } as const
 
 type Id = { Params: { id: number } }
 
-export function creaApp(db: DB, o: { dist: string; hostAmmessi: string[]; radici?: Radici; disco?: Disco; ponte?: Ponte; cerca?: CercaPerId; avvia?: Avvia; dopoAggiunta?: (animeId: number) => Promise<unknown>; testi?: Testo; accesso?: Accesso; uscite?: Uscite; riproduzione?: Riproduzione; archiviazione?: Archiviazione; sincro?: Sincro; proxy?: string; hostHttps?: string }) {
+export function creaApp(db: DB, o: { dist: string; hostAmmessi: string[]; radici?: Radici; disco?: Disco; ponte?: Ponte; cerca?: CercaPerId; avvia?: Avvia; dopoAggiunta?: (animeId: number) => Promise<unknown>; testi?: Testo; altri?: Altri; accesso?: Accesso; uscite?: Uscite; riproduzione?: Riproduzione; archiviazione?: Archiviazione; sincro?: Sincro; proxy?: string; hostHttps?: string }) {
   const cerca = o.cerca ?? cercaPerId
   const testi = o.testi ?? creaTesti(db, { cerca })
+  const altri = o.altri ?? creaAltri(db, { cerca })
   const uscite = o.uscite ?? creaUscite(db)
   const riproduzione = o.riproduzione ?? creaRiproduzione(db, (v, e) => archiviazione.dopoVisto(v, e))
   const ammessi = new Set(o.hostAmmessi)
@@ -90,12 +92,14 @@ export function creaApp(db: DB, o: { dist: string; hostAmmessi: string[]; radici
 
   app.get('/api/lista', async () => {
     const link = leggiLink(db)
+    const cartelle = cartelleAltri(db)
     return {
-      visioni: conRipresa(db, conFile(db, conUscite(db, leggiLista(db)))).map((v) => ({ ...v, link: link.get(v.anime_id) ?? [] })),
+      visioni: conRipresa(db, conFile(db, conUscite(db, leggiLista(db)))).map((v) => ({ ...v, link: link.get(v.anime_id) ?? [], cartelle: cartelle.get(v.anime_id) ?? [] })),
       amici: db.prepare('SELECT id, nome FROM amico ORDER BY nome COLLATE NOCASE').all(),
       automatico: riproduzione.ultimo(),
       spostato: archiviazione.ultimo(),
       anilist: o.sincro?.avviso() ?? null,
+      altri: true,
       // Una scheda aperta da giorni userebbe ancora la pagina vecchia: così se ne accorge.
       pagina: /\/assets\/index-[\w-]+\.js/.exec(await readFile(join(o.dist, 'index.html'), 'utf8').catch(() => ''))?.[0] ?? null,
     }
@@ -185,7 +189,25 @@ export function creaApp(db: DB, o: { dist: string; hostAmmessi: string[]; radici
     return { ok: true }
   })
 
-  app.get('/api/statistiche', async () => leggiStatistiche(db))
+  app.get<{ Querystring: { altri?: boolean } }>('/api/statistiche', { schema: { querystring: { type: 'object', properties: { altri: { type: 'boolean' } } } } }, async (r) => leggiStatistiche(db, r.query.altri))
+  /** Più voci insieme: per esempio tutti i film già visti. */
+  app.patch<{ Body: { visioni: number[]; stato: Stato } }>('/api/visioni', {
+    schema: {
+      body: { type: 'object', required: ['visioni', 'stato'], additionalProperties: false, properties: { visioni: { type: 'array', items: { type: 'integer' }, minItems: 1, maxItems: 2000 }, stato: statoSchema } },
+    },
+  }, async (r) => ({ prima: modificaInsieme(db, r.body.visioni, r.body.stato) }))
+  app.put<{ Body: { visioni: (Posizione & { id: number })[] } }>('/api/visioni/posizioni', {
+    schema: {
+      body: {
+        type: 'object', required: ['visioni'],
+        properties: { visioni: { type: 'array', maxItems: 2000, items: { type: 'object', required: ['id', 'stato', 'episodio', 'iniziata_il', 'finita_il', 'vista_il'],
+          properties: { id: { type: 'integer' }, stato: statoSchema, episodio: { type: 'integer', minimum: 0 }, iniziata_il: data, finita_il: data, vista_il: data } } } },
+      },
+    },
+  }, async (r) => {
+    for (const { id, ...p } of r.body.visioni) ripristina(db, id, p)
+    return { ok: true }
+  })
   app.put<{ Body: { visioni: number[]; anno: number | null } }>('/api/statistiche/anno', {
     schema: {
       body: {
@@ -318,12 +340,12 @@ export function creaApp(db: DB, o: { dist: string; hostAmmessi: string[]; radici
     },
   }, async (r) => archiviazione.anteprima(r.params.id, r.query))
 
-  app.put<Id & { Body: Destinazione & { sposta: boolean } }>('/api/anime/:id/archivia', {
+  app.put<Id & { Body: Destinazione & { sposta: boolean; nonVisti?: boolean } }>('/api/anime/:id/archivia', {
     schema: {
       params,
       body: {
         type: 'object', required: ['cartella', 'serie', 'etichette', 'auto', 'sposta'],
-        properties: { cartella: { type: 'string', maxLength: 300 }, serie: { type: 'string', maxLength: 150 }, etichette: { type: 'boolean' }, auto: { type: 'boolean' }, sposta: { type: 'boolean' } },
+        properties: { cartella: { type: 'string', maxLength: 300 }, serie: { type: 'string', maxLength: 150 }, etichette: { type: 'boolean' }, auto: { type: 'boolean' }, sposta: { type: 'boolean' }, nonVisti: { type: 'boolean' } },
       },
     },
   }, async (r) => archiviazione.imposta(r.params.id, r.body))
@@ -398,6 +420,64 @@ export function creaApp(db: DB, o: { dist: string; hostAmmessi: string[]; radici
     },
   }, async (r) => ({ titoli: impostaTitoliEpisodi(db, r.params.id, r.body) }))
 
+  // ---------- Altri video ----------
+  const statoAltri = () => ({
+    ricerca: altri.stato(), opere: elencoOpere(db),
+    radici: disco.altre.map((nome) => {
+      const s = db.prepare('SELECT letta_il, errore FROM scansione WHERE luogo = ?').get(`@${nome}`) as { letta_il: number | null; errore: string | null } | undefined
+      return { nome, letta_il: s?.letta_il ?? null, errore: s?.errore ?? null }
+    }),
+  })
+  const tipoSchema = { type: 'string', enum: [...TIPI] } as const
+  const tmdbSchema = { type: 'object', required: ['tipo', 'id'], properties: { tipo: { type: 'string', enum: ['tv', 'movie'] }, id: { type: 'integer' } } } as const
+  const chiavi = { type: 'array', items: { type: 'string', maxLength: 1000 }, maxItems: 5000 } as const
+  const testoLibero = { type: 'string', maxLength: 300 } as const
+  app.get('/api/altri', async () => statoAltri())
+  app.get('/api/altri/stato', async () => altri.stato())
+  app.post('/api/altri/scansiona', async () => { await scansionaTutto(db, disco); return statoAltri() })
+  app.post<{ Body: { chiavi?: string[] } }>('/api/altri/cerca', { schema: { body: { type: 'object', properties: { chiavi } } } }, async (r) => {
+    if (!altri.stato().chiave) throw new ErroreDati('Prima aggiungi la chiave TMDB da Impostazioni')
+    void altri.cerca(r.body.chiavi)
+    await new Promise((ok) => setTimeout(ok, 50))
+    return altri.stato()
+  })
+  app.get<{ Querystring: { q: string; tipo: 'tv' | 'movie' } }>('/api/altri/trova', {
+    schema: { querystring: { type: 'object', required: ['q', 'tipo'], properties: { q: testoLibero, tipo: { type: 'string', enum: ['tv', 'movie'] } } } },
+  }, async (r) => (r.query.q.trim() ? altri.cercaTesto(r.query.q.trim(), r.query.tipo) : []))
+  app.post<{ Body: { scelte: Scelta[] } }>('/api/altri/conferma', {
+    schema: {
+      body: {
+        type: 'object', required: ['scelte'],
+        properties: { scelte: { type: 'array', minItems: 1, maxItems: 2000, items: { type: 'object', required: ['chiave', 'come'], properties: {
+          chiave: { type: 'string', maxLength: 1000 }, come: { type: 'string', enum: ['tmdb', 'mano', 'anime', 'scheda'] }, tipo: tipoSchema, tmdb: tmdbSchema,
+          titolo: testoLibero, animeId: { type: 'integer' }, anilistId: { type: 'integer' },
+        } } } },
+      },
+    },
+  }, async (r) => altri.conferma(r.body.scelte))
+  app.post<{ Body: { chiavi: string[]; come: 'dopo' | 'ignorata' | 'cercata' } }>('/api/altri/segna', {
+    schema: { body: { type: 'object', required: ['chiavi', 'come'], properties: { chiavi, come: { type: 'string', enum: ['dopo', 'ignorata', 'cercata'] } } } },
+  }, async (r) => { altri.segna(r.body.chiavi, r.body.come); return { ok: true } })
+  app.post<{ Body: { gruppi: string[]; si: boolean } }>('/api/altri/gruppi', {
+    schema: { body: { type: 'object', required: ['gruppi', 'si'], properties: { gruppi: chiavi, si: { type: 'boolean' } } } },
+  }, async (r) => { altri.gruppi(r.body.gruppi, r.body.si); return leggiArchivio(db, disco.percorsi) })
+  app.post<{ Body: { tipo: Tipo; titolo?: string; serie?: boolean; tmdb?: { tipo: 'tv' | 'movie'; id: number }; stato: Stato } }>('/api/altri', {
+    schema: { body: { type: 'object', required: ['tipo', 'stato'], properties: { tipo: tipoSchema, titolo: testoLibero, serie: { type: 'boolean' }, tmdb: tmdbSchema, stato: statoSchema } } },
+  }, async (r) => altri.crea(r.body))
+  app.patch<Id & { Body: Parameters<Altri['modifica']>[1] }>('/api/altri/:id', {
+    schema: {
+      params,
+      body: { type: 'object', additionalProperties: false, properties: {
+        tipo: tipoSchema, titolo: testoLibero, anno: { type: ['integer', 'null'], minimum: 1880, maximum: 2100 }, copertina: { type: ['string', 'null'], maxLength: 1000 }, sinossi: { type: 'string', maxLength: 10000 },
+        stagioni: { type: 'array', maxItems: 100, items: { type: 'object', required: ['numero', 'episodi'], properties: { numero: { type: 'integer', minimum: 1, maximum: 100 }, episodi: { type: ['integer', 'null'], minimum: 0, maximum: 2000 } } } },
+      } },
+    },
+  }, async (r) => { altri.modifica(r.params.id, r.body); return { ok: true } })
+  app.put<Id & { Body: { url: string } }>('/api/altri/:id/tmdb', {
+    schema: { params, body: { type: 'object', required: ['url'], properties: { url: { type: 'string', maxLength: 500 } } } },
+  }, async (r) => { await altri.collegaTmdb(r.params.id, r.body.url); return { ok: true } })
+  app.post<Id>('/api/altri/:id/scollega', { schema: { params } }, async (r) => { altri.scollega(r.params.id); return { ok: true } })
+
   app.get('/api/mancanti', async () => leggiMancanti(db))
 
   app.put<Id & { Body: { ignorato: boolean } }>('/api/mancanti/:id', {
@@ -410,9 +490,9 @@ export function creaApp(db: DB, o: { dist: string; hostAmmessi: string[]; radici
   // La chiave resta sul server: al browser si dice solo se c'è.
   app.get('/api/impostazioni', async () => ({
     tmdb: testi.stato(),
-    ...db.prepare(`SELECT (SELECT count(*) FROM anime) AS anime,
-      (SELECT count(*) FROM tmdb WHERE COALESCE(sinossi_scelta, sinossi) IS NOT NULL) AS conSinossi,
-      (SELECT count(DISTINCT anime_id) FROM episodio) AS conEpisodi`).get(),
+    ...db.prepare(`SELECT (SELECT count(*) FROM anime WHERE tipo = 'anime') AS anime,
+      (SELECT count(*) FROM tmdb t JOIN anime a ON a.id = t.anime_id WHERE a.tipo = 'anime' AND COALESCE(sinossi_scelta, t.sinossi) IS NOT NULL) AS conSinossi,
+      (SELECT count(DISTINCT anime_id) FROM episodio WHERE anime_id IN (SELECT id FROM anime WHERE tipo = 'anime')) AS conEpisodi`).get(),
   }))
 
   app.put<{ Body: { chiave: string } }>('/api/impostazioni/tmdb', {

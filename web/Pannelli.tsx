@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import {
-  STATI, chiama, data, infoBreve, nomeLuogo, nomeStato, orologio, type Amico, type DatiScheda, type Episodio, type Stato, type Trovato, type Visione,
+  STATI, altro, chiama, data, infoAnime, infoBreve, nomeEpisodi, sigla, unico, nomeLuogo, nomeStato, orologio, type Amico, type DatiScheda, type Episodio, type Stato, type Trovato, type Visione,
+  dopo, numeroEpisodio, tratto,
 } from './api.ts'
+import { Modifica, Punto, Stagioni, Versioni } from './Altri.tsx'
 import { TitoliEpisodi } from './TitoliEpisodi.tsx'
 import { CollegaFile } from './FileSingoli.tsx'
 import { Rinomina } from './Rinomina.tsx'
@@ -88,6 +90,7 @@ export function Scheda({ v, visioni, amici, chiudi, carica, apri, guarda, sulWeb
   const [conferma, setConferma] = useState(false)
   const { errore, occupato, esegui } = useAzione(carica)
   const { anime } = v
+  const altri = altro(anime)
 
   const ricarica = async () => setScheda(await chiama('GET', `/anime/${anime.id}`))
   useEffect(() => { void esegui(ricarica) }, [anime.id])
@@ -129,19 +132,20 @@ export function Scheda({ v, visioni, amici, chiudi, carica, apri, guarda, sulWeb
         <div>
           <Romaji testo={anime.romaji} titolo={anime.titolo} />
           {anime.inglese && anime.inglese !== anime.titolo && <p>{anime.inglese}</p>}
-          <p className="tenue">{infoBreve(anime.formato, anime.anno, anime.episodi)}</p>
+          <p className="tenue">{infoAnime(anime)}</p>
           <p className="tenue">{anime.generi.join(', ')}</p>
-          <p>
+          {!altri && <p>
             <a href={`https://anilist.co/anime/${anime.anilistId}`} target="_blank" rel="noreferrer">AniList<Icona nome="esterno" /></a>
             {anime.malId && <> · <a href={`https://myanimelist.net/anime/${anime.malId}`} target="_blank" rel="noreferrer">MyAnimeList<Icona nome="esterno" /></a></>}
-          </p>
+          </p>}
+          {altri && scheda?.tmdb && <p><a href={scheda.tmdb.url} target="_blank" rel="noreferrer">TMDB<Icona nome="esterno" /></a></p>}
         </div>
       </div>
       {errore}
       <Uscita v={v} occupato={occupato} visto={() => void avanza(1)} sulWeb={sulWeb} />
 
       {scheda?.sinossi && <Sinossi key={scheda.sinossi} testo={scheda.sinossi} inglese={scheda.sinossiInglese} />}
-      {scheda && !scheda.chiaveTmdb && scheda.sinossiInglese && (
+      {scheda && !altri && !scheda.chiaveTmdb && scheda.sinossiInglese && (
         <p className="tenue">Per avere sinossi ed episodi in italiano, <button className="collegamento" onClick={impostazioni}>aggiungi la chiave TMDB</button>.</p>
       )}
 
@@ -159,7 +163,9 @@ export function Scheda({ v, visioni, amici, chiudi, carica, apri, guarda, sulWeb
         }}
         togli={(sito) => esegui(() => chiama('DELETE', `/anime/${anime.id}/link/${sito}`))} />}
 
-      {scheda && scheda.episodi.length > 0 && <Episodi key={`e${v.id}`} v={v} scheda={scheda} guarda={guarda} />}
+      {scheda && altri && anime.formato === 'TV' && <Stagioni key={`s${v.id}`} v={v} scheda={scheda} guarda={guarda} />}
+      {scheda && altri && <Versioni v={v} scheda={scheda} guarda={guarda} />}
+      {scheda && !altri && scheda.episodi.length > 0 && <Episodi key={`e${v.id}`} v={v} scheda={scheda} guarda={guarda} />}
 
       <section>
         <h3>{v.rewatch ? 'Questo rewatch' : 'La tua visione'}</h3>
@@ -169,14 +175,14 @@ export function Scheda({ v, visioni, amici, chiudi, carica, apri, guarda, sulWeb
               {STATI.map((s) => <option key={s.id} value={s.id}>{s.nome}</option>)}
             </select>
           </label>
-          <div className="campo"><label htmlFor="episodio">Episodio{anime.episodi ? ` (di ${anime.episodi})` : ''}</label>
+          {anime.stagioni ? <Punto v={v} occupato={occupato} vai={(n) => void modifica({ episodio: n })} /> : unico(anime) ? null : <div className="campo"><label htmlFor="episodio">Episodio{anime.episodi ? ` (di ${anime.episodi})` : ''}</label>
             <span className="contatore">
               <button aria-label="Un episodio indietro" disabled={occupato || v.episodio === 0} onClick={() => avanza(-1)}><Icona nome="meno" /></button>
               <input id="episodio" inputMode="numeric" value={episodio} onChange={(e) => setEpisodio(e.target.value)} onBlur={salvaEpisodio}
                 onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} />
               <button aria-label="Un episodio avanti" disabled={occupato || v.stato === 'completato'} onClick={() => avanza(1)}><Icona nome="piu" /></button>
             </span>
-          </div>
+          </div>}
           <label>Voto
             <select value={v.voto ?? ''} onChange={(e) => modifica({ voto: e.target.value ? Number(e.target.value) : null })}>
               <option value="">Nessuno</option>
@@ -223,7 +229,7 @@ export function Scheda({ v, visioni, amici, chiudi, carica, apri, guarda, sulWeb
             {altre.map((x) => (
               <li key={x.id}>
                 <button className="collegamento" onClick={() => apri(x.id)}>
-                  {x.rewatch ? 'Rewatch' : 'Visione'}: {nomeStato(x.stato)}, ep. {x.episodio}
+                  {x.rewatch ? 'Rewatch' : 'Visione'}: {nomeStato(x.stato)}{!unico(x.anime) && `, ep. ${x.episodio ? sigla(x.anime, x.episodio) : 0}`}
                   {x.amici.length > 0 && ` con ${x.amici.map((i) => amici.find((a) => a.id === i)?.nome).join(', ')}`}
                 </button>
               </li>
@@ -276,7 +282,8 @@ export function Scheda({ v, visioni, amici, chiudi, carica, apri, guarda, sulWeb
         </section>
       )}
 
-      {scheda && <Correzioni v={v} scheda={scheda} occupato={occupato} esegui={esegui} ricarica={ricarica}
+      {scheda && altri && <Modifica v={v} scheda={scheda} occupato={occupato} esegui={esegui} ricarica={ricarica} />}
+      {scheda && !altri && <Correzioni v={v} scheda={scheda} occupato={occupato} esegui={esegui} ricarica={ricarica}
         invia={(cosa, corpo) => esegui(async () => {
           const r = await chiama<{ episodi?: number }>('PUT', `/anime/${anime.id}/${cosa}`, corpo)
           await ricarica()
@@ -310,17 +317,39 @@ function Sinossi({ testo, inglese }: { testo: string; inglese: boolean }) {
   )
 }
 
+/** Gli episodi di uno stesso file stanno in un riquadro solo: "65-66". */
+function uniti(file: DatiScheda['file']) {
+  const r: (DatiScheda['file'][number] & { fino: number })[] = []
+  for (const f of file) {
+    const u = r.at(-1)
+    if (u && u.id === f.id && u.fino + 1 === f.episodio) u.fino = f.episodio
+    else r.push({ ...f, fino: f.episodio })
+  }
+  return r
+}
+
 /** Nel browser si vedono solo i file del NAS: se l'episodio c'è in tutti e due i posti si prende quello. */
 const sulNas = (scheda: DatiScheda, episodio: number) => scheda.file.find((f) => f.luogo === 'archivio' && f.episodio === episodio)
 
+/** "Serie - 1x13R - Il riassunto.mp4" -> "Il riassunto" */
+const titoloRiepilogo = (nome: string) => /\dR\s*-\s*(.+)\.\w+$/.exec(nome)?.[1] ?? 'Riepilogo'
+
 function Episodi({ v, scheda, guarda }: { v: Visione; scheda: DatiScheda; guarda: (v: Visione, file: number, episodio: number) => void }) {
   const qui = useSchermo() === 'qui'
+  const riepiloghi = (scheda.riepiloghi ?? []).filter((r) => !qui || r.luogo === 'archivio')
+  const extra = (r: NonNullable<DatiScheda['riepiloghi']>[number]) => (
+    <li key={`r${r.id}`} data-visto={r.episodio < v.episodio}>
+      <span>{numeroEpisodio(dopo(r.episodio))}. {titoloRiepilogo(r.nome)}<small>Riepilogo o speciale, non conta come episodio</small></span>
+      <button className="guarda" title="Guarda il riepilogo" aria-label={`Guarda ${titoloRiepilogo(r.nome)}`} onClick={() => guarda(v, r.id, dopo(r.episodio))}><Icona nome="play" piena /></button>
+    </li>
+  )
+  const dopoDi = (n: number) => riepiloghi.filter((r) => r.episodio === n).map(extra)
   const prossimo = v.stato === 'completato' ? undefined : scheda.episodi.find((e) => e.numero === v.episodio + 1)
   const oggi = new Date().toISOString().slice(0, 10)
   const riga = (e: Episodio) => {
     const visto = e.numero <= v.episodio
     const file = qui ? sulNas(scheda, e.numero) : scheda.file.find((f) => f.episodio === e.numero)
-    const info = [visto && 'Visto', e.data && (e.data > oggi ? `Esce il ${data(Date.parse(e.data))}` : data(Date.parse(e.data)))].filter(Boolean).join(' · ')
+    const info = [visto && 'Visto', file?.da && file.fino! > file.da && `Nello stesso file: ${tratto(file.da, file.fino)}`, e.data && (e.data > oggi ? `Esce il ${data(Date.parse(e.data))}` : data(Date.parse(e.data)))].filter(Boolean).join(' · ')
     const titolo = <>{e.numero}. {e.titolo ?? `Episodio ${e.numero}`}{info && <small>{info}</small>}</>
     return (
       <li key={e.numero} data-visto={visto}>
@@ -337,7 +366,7 @@ function Episodi({ v, scheda, guarda }: { v: Visione; scheda: DatiScheda; guarda
       {prossimo && <ul className="righe episodi" aria-label="Prossimo episodio">{riga(prossimo)}</ul>}
       <details>
         <summary>Tutti gli episodi ({scheda.episodi.length})</summary>
-        <ol className="righe episodi scorrevole">{scheda.episodi.map(riga)}</ol>
+        <ol className="righe episodi scorrevole">{dopoDi(0)}{scheda.episodi.flatMap((e) => [riga(e), ...dopoDi(e.numero)])}</ol>
       </details>
     </section>
   )
@@ -403,6 +432,8 @@ function Dove({ v, scheda, occupato, rinomina, guarda, sulWeb, apriCartella, sal
 }) {
   const schermo = useSchermo()
   const qui = schermo === 'qui'
+  const altri = altro(v.anime)
+  const prossimo = v.prossimo && nomeEpisodi(v.anime, v.episodio + 1, v.prossimo.fino)
   const [url, setUrl] = useState('')
   const [nota, setNota] = useState('')
   const invia = async (e: FormEvent) => {
@@ -417,18 +448,18 @@ function Dove({ v, scheda, occupato, rinomina, guarda, sulWeb, apriCartella, sal
   return (
     <section>
       <h3>Dove guardarlo</h3>
-      {v.prossimo && qui && !v.prossimo.nas && <p className="tenue">L'episodio {v.episodio + 1} è solo sul PC di casa: per vederlo {TELEFONO ? 'dal telefono' : 'nel browser'} spostalo sul NAS.</p>}
+      {v.prossimo && qui && !v.prossimo.nas && <p className="tenue">{altri ? 'Il prossimo video' : `L'episodio ${v.episodio + 1}`} è solo sul PC di casa: per vederlo {TELEFONO ? 'dal telefono' : 'nel browser'} spostalo sul NAS.</p>}
       {v.prossimo && (!qui || v.prossimo.nas) && (<div className="azioni">
         <button className="primario" onClick={() => guarda(v, v.prossimo!.id, v.episodio + 1)}>
-          <Icona nome="play" piena />{v.ripresa ? `Riprendi l'episodio ${v.episodio + 1} da ${orologio(v.ripresa.secondi)}` : `Guarda l'episodio ${v.episodio + 1}`}
+          <Icona nome="play" piena />{v.ripresa ? `Riprendi ${prossimo} da ${orologio(v.ripresa.secondi)}` : `Guarda ${prossimo}`}
         </button>
         {schermo === 'vlc' && v.prossimo.nas && <button onClick={() => guarda(v, v.prossimo!.nas!, v.episodio + 1, true)}>Guarda nel browser</button>}
       </div>)}
-      {scheda.luoghi.length === 0 && <p className="tenue">Nessun file collegato. Le serie intere si collegano dal pulsante File in alto, un singolo file da qui.</p>}
+      {scheda.luoghi.length === 0 && <p className="tenue">Nessun file collegato. {altri ? 'I file si collegano dal pulsante Abbina i file, nella sezione Altri video.' : 'Le serie intere si collegano dal pulsante File in alto, un singolo file da qui.'}</p>}
       <ul className="righe">
         {scheda.luoghi.map((l) => (
           <li key={l.luogo} className={l.cartelle.length ? 'con-cartelle' : undefined}>
-            <span>{nomeLuogo[l.luogo]}<small>Ep. {l.episodi}</small>{l.assenti && <small className="errore">Episodi mancanti in archivio: {l.assenti}</small>}</span>
+            <span>{nomeLuogo[l.luogo]}{!unico(v.anime) && <small>{altri ? `Episodi: ${l.episodi}` : `Ep. ${l.episodi}`}</small>}{l.assenti && <small className="errore">Episodi mancanti in archivio: {l.assenti}</small>}</span>
             {qui ? null : l.cartelle.length === 0
               ? <button disabled={occupato} onClick={() => apriCartella(l.primo)}><Icona nome="cartella" />Apri cartella</button>
               : (
@@ -436,7 +467,7 @@ function Dove({ v, scheda, occupato, rinomina, guarda, sulWeb, apriCartella, sal
                   {l.cartelle.map((c) => (
                     <li key={c.primo}>
                       <button disabled={occupato} onClick={() => apriCartella(c.primo)} aria-label={`Apri cartella ${c.nome}, episodi ${c.episodi}`}>
-                        <Icona nome="cartella" /><span>{c.nome}{c.dentro && <small>in {c.dentro}</small>}</span><small>Ep. {c.episodi}</small>
+                        <Icona nome="cartella" /><span>{c.nome}{c.dentro && <small>in {c.dentro}</small>}</span>{!unico(v.anime) && <small>{altri ? '' : 'Ep. '}{c.episodi}</small>}
                       </button>
                     </li>
                   ))}
@@ -451,48 +482,51 @@ function Dove({ v, scheda, occupato, rinomina, guarda, sulWeb, apriCartella, sal
           </li>
         ))}
       </ul>
-      {scheda.file.length > 0 && (
+      {scheda.soloLettura && <p className="tenue">Questi file sono in sola lettura: l'app li apre, ma non li rinomina e non li sposta.</p>}
+      {!altri && scheda.file.length > 0 && (
         <details>
-          <summary>Scegli un episodio ({scheda.file.length} file)</summary>
+          <summary>Scegli un episodio ({new Set(scheda.file.map((f) => f.id)).size} file)</summary>
           {scheda.luoghi.map((l) => (
             <div key={l.luogo} className="episodi-file" role="group" aria-label={`Episodi in ${nomeLuogo[l.luogo]}`}>
               {scheda.luoghi.length > 1 && <p>{nomeLuogo[l.luogo]}</p>}
               {l.mancano.length > 0 && <p className="errore">In rosso e barrati gli episodi mancanti in archivio</p>}
-              {[...scheda.file.filter((f) => f.luogo === l.luogo), ...l.mancano.map((episodio) => ({ id: null, nome: '', episodio }))]
+              {[...uniti(scheda.file.filter((f) => f.luogo === l.luogo)), ...l.mancano.map((episodio) => ({ id: null, nome: '', episodio, fino: episodio })),
+                ...(scheda.riepiloghi ?? []).filter((f) => f.luogo === l.luogo).map((f) => ({ ...f, episodio: dopo(f.episodio), fino: dopo(f.episodio) }))]
                 .sort((a, b) => a.episodio - b.episodio).map((f) => f.id === null ? (
                 <button key={`m${f.episodio}`} disabled className="assente" title="Mancante in archivio"
                   aria-label={`Episodio ${f.episodio}, mancante in archivio`}>{f.episodio}</button>
               ) : (
-                <button key={f.id} title={f.nome} aria-label={`Guarda l'episodio ${f.episodio}${f.episodio <= v.episodio ? ', già visto' : ''}`}
-                  data-visto={f.episodio <= v.episodio} onClick={() => guarda(v, (qui && sulNas(scheda, f.episodio)?.id) || f.id, f.episodio)}>{f.episodio}</button>
+                <button key={f.id} title={f.nome} aria-label={`Guarda ${nomeEpisodi(v.anime, f.episodio, f.fino)}${f.fino <= v.episodio ? ', già visto' : ''}`}
+                  data-visto={f.fino <= v.episodio} style={f.fino > f.episodio ? { gridColumn: `span ${Math.min(4, f.fino - f.episodio + 1)}` } : undefined}
+                  onClick={() => { const e = f.fino > f.episodio && v.episodio >= f.episodio && v.episodio < f.fino ? v.episodio + 1 : f.episodio; guarda(v, (qui && sulNas(scheda, e)?.id) || f.id, e) }}>{tratto(f.episodio, f.fino)}</button>
               ))}
             </div>
           ))}
         </details>
       )}
-      {(scheda.file.length > 0 || scheda.archivia.auto) && (
+      {!scheda.soloLettura && (scheda.file.length > 0 || scheda.archivia.auto) && (
         <div className="azioni">
-          {scheda.file.length > 0 && <button onClick={rinomina}><Icona nome="matita" />Rinomina i file</button>}
+          {scheda.file.length > 0 && !unico(v.anime) && <button onClick={rinomina}><Icona nome="matita" />Rinomina i file</button>}
           {(scheda.archivia.auto || scheda.file.some((f) => f.luogo === 'locale')) && <button onClick={archivia}><Icona nome="cartella" />Sposta sul NAS…</button>}
         </div>
       )}
       {scheda.archivia.auto && <p className="tenue">Gli episodi visti in VLC si spostano sul NAS da soli.</p>}
       <Spostamenti archivia={scheda.archivia} occupato={occupato} agisci={spostamento} />
-      {scheda.singoli.length > 0 && (
+      {!altri && scheda.singoli.length > 0 && (
         <ul className="righe">{scheda.singoli.map((f) => (
           <li key={f.id}><span>{f.nome}<small>Collegato da solo, ep. {f.episodio}</small></span>
             <button disabled={occupato} onClick={() => scollega(f.id)} aria-label={`Scollega ${f.nome}`}>Scollega</button></li>
         ))}</ul>
       )}
-      {collega}
-      <form className="riga" onSubmit={invia}>
+      {(!altri || unico(v.anime)) && collega}
+      {!altri && <form className="riga" onSubmit={invia}>
         <label>Link alla pagina dell'anime
           <input type="url" inputMode="url" placeholder="https://" value={url} onChange={(e) => { setUrl(e.target.value); setNota('') }} />
         </label>
         <button disabled={occupato || !url.trim()}>Salva link</button>
-      </form>
+      </form>}
       {nota && <p className="riuscito" role="status">{nota}</p>}
-      {mancanti.length > 0 && (
+      {!altri && mancanti.length > 0 && (
         <p className="tenue">Cerca su {mancanti.map((s, i) => (
           <span key={s.id}>{i > 0 && ', '}<a href={s.cerca + encodeURIComponent(v.anime.originale)} target="_blank" rel="noreferrer">{s.nome}<Icona nome="esterno" /></a></span>
         ))}</p>
@@ -564,14 +598,14 @@ export function Amici({ amici, visioni, chiudi, carica }: { amici: Amico[]; visi
         <button className="primario" disabled={occupato}>Aggiungi</button>
       </form>
       {errore}
-      {amici.length === 0 && <p className="tenue">Aggiungi le persone con cui guardi gli anime, poi sceglile nella scheda di ogni serie.</p>}
+      {amici.length === 0 && <p className="tenue">Aggiungi le persone con cui guardi anime e film, poi sceglile nella scheda di ogni serie.</p>}
       <ul className="righe">
         {amici.map((a) => {
           const insieme = visioni.filter((v) => v.amici.includes(a.id)).length
           return (
             <li key={a.id}>
               <input key={a.nome} defaultValue={a.nome} maxLength={60} aria-label={`Nome di ${a.nome}`} onBlur={(e) => rinomina(a, e.target.value)} />
-              <small>{insieme === 1 ? '1 anime' : `${insieme} anime`}</small>
+              <small>{insieme === 1 ? '1 titolo' : `${insieme} titoli`}</small>
               {daEliminare === a.id
                 ? <button className="pericolo" onClick={() => esegui(() => chiama('DELETE', `/amici/${a.id}`))}>Conferma</button>
                 : <button onClick={() => setDaEliminare(a.id)}>Elimina</button>}

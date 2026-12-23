@@ -5,13 +5,14 @@ import { Finestra, useAzione } from './Pannelli.tsx'
 
 interface Riga {
   id: number; luogo: Luogo; attuale: string; nuovo: string; estensione: string; accompagna: number; blocco: string | null
-  nota: 'titolo' | 'senza' | 'inglese' | null
+  nota: 'titolo' | 'senza' | 'inglese' | 'numero' | null
 }
 interface Dati { incollati: DatiScheda['incollati']; righe: Riga[]; aPosto: number; ultima: { lotto: number; quando: number; file: number } | null }
 interface Esito { fatti: number; errori: { nome: string; motivo: string }[] }
 
 const NOTE = {
   titolo: 'Ha già un titolo: spunta la casella solo se preferisci quello nuovo',
+  numero: 'Il numero nel nome non è quello dell\'episodio collegato: spunta la casella per correggerlo',
   inglese: 'Il titolo non è ancora tradotto in italiano',
   senza: 'Titolo dell\'episodio non disponibile',
 }
@@ -46,7 +47,7 @@ export function Rinomina({ animeId, titolo, chiudi, carica }: { animeId: number;
 
   return (
     <Finestra titolo="Rinomina i file" chiudi={chiudi} larga>
-      <p className="tenue">{titolo}. Cambia solo il nome: i file restano nella loro cartella e puoi tornare indietro.</p>
+      <p className="tenue">{titolo}. Cambia solo il nome: i file restano nella loro cartella e puoi tornare indietro. Per un riepilogo o uno speciale scrivi una R dopo il numero dell'episodio che lo precede, per esempio 13R: resta visibile ma non conta come episodio.</p>
       {errore}
       {esito && (
         <div role="status" className="riuscito">

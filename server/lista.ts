@@ -4,6 +4,7 @@ import { transazione, type DB } from './db.ts'
 import { annota } from './statistiche.ts'
 import { TITOLO } from './titoli.ts'
 import { salvaMedia, type CercaPerId } from './anilist.ts'
+import { leggiStagioni } from './stagioniVideo.ts'
 
 export const STATI = ['in_corso', 'completato', 'in_pausa', 'droppato', 'da_guardare'] as const
 export type Stato = (typeof STATI)[number]
@@ -29,6 +30,8 @@ interface RigaVisione {
 
 export interface RigaAnime {
   id: number
+  /** 'anime', oppure uno dei tipi degli altri video. */
+  tipo: string
   anilistId: number
   malId: number | null
   titolo: string
@@ -59,10 +62,13 @@ export function episodiUsciti(
 }
 
 export function leggiLista(db: DB) {
-  const righe = db.prepare(`SELECT id, anilist_id AS anilistId, mal_id AS malId, ${TITOLO} AS titolo, titolo AS originale, titolo_romaji AS romaji,
+  const righe = db.prepare(`SELECT id, tipo, anilist_id AS anilistId, mal_id AS malId, ${TITOLO} AS titolo, titolo AS originale, titolo_romaji AS romaji,
     titolo_inglese AS inglese, formato, stato_uscita, episodi, anno, stagione, copertina, generi, prossimo_ep, prossimo_il
     FROM anime a`).all() as unknown as RigaAnime[]
-  const anime = new Map(righe.map((a) => [a.id, { ...a, generi: JSON.parse(a.generi) as string[], usciti: episodiUsciti(a) }]))
+  const stagioni = leggiStagioni(db)
+  const anime = new Map(righe.map((a) => [a.id, {
+    ...a, generi: JSON.parse(a.generi) as string[], usciti: a.tipo === 'anime' ? episodiUsciti(a) : a.episodi, stagioni: stagioni.get(a.id) ?? null,
+  }]))
   const amici = new Map<number, number[]>()
   for (const r of db.prepare('SELECT visione_id, amico_id FROM visione_amico').all() as { visione_id: number; amico_id: number }[]) {
     amici.set(r.visione_id, [...(amici.get(r.visione_id) ?? []), r.amico_id])
@@ -131,12 +137,22 @@ export function modificaVisione(db: DB, id: number, m: Modifica) {
   })
 }
 
-export function avanza(db: DB, id: number, delta: 1 | -1) {
+/** Stesso stato per più voci. Restituisce com'erano, per poter annullare. */
+export function modificaInsieme(db: DB, ids: number[], stato: Stato): (Posizione & { id: number })[] {
+  const prima = ids.map((id) => {
+    const { episodio, stato: s, iniziata_il, finita_il, vista_il } = trovaVisione(db, id)
+    return { id, stato: s, episodio, iniziata_il, finita_il, vista_il }
+  })
+  for (const id of ids) modificaVisione(db, id, { stato })
+  return prima
+}
+
+export function avanza(db: DB, id: number, delta: number) {
   const v = trovaVisione(db, id)
   const totale = totaleEpisodi(db, v.anime_id)
   // Già all'ultimo episodio ma non ancora segnata come completata.
-  if (delta === 1 && totale !== null && v.episodio >= totale) return modificaVisione(db, id, { stato: 'completato' })
-  modificaVisione(db, id, { episodio: Math.max(0, v.episodio + delta) })
+  if (delta > 0 && totale !== null && v.episodio >= totale) return modificaVisione(db, id, { stato: 'completato' })
+  modificaVisione(db, id, { episodio: Math.max(0, Math.min(totale ?? Infinity, v.episodio + delta)) })
 }
 
 export interface Posizione {
