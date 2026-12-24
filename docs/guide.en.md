@@ -122,7 +122,7 @@ In the list, a red **!** next to **NAS** or **Locale** (this PC) means the serie
 ![Choosing between browser and VLC](screenshots/dove-guardare.webp)
 
 - **Qui, nel browser** (here, in the browser): for a laptop and away from home. Works with files on the NAS.
-- **In VLC**: for the PC at home. It needs the [helper](#connecting-the-pc).
+- **In VLC**: for the PC at home. It needs the [helper](#connecting-the-pc). In each card, **Apri i video → Nel browser** (open videos in the browser) applies just that once, even for a finished series.
 
 ![Player in the browser](screenshots/lettore.webp)
 
@@ -133,6 +133,8 @@ The sliders button opens the player menu:
 - **Velocità** (speed): 1×, 1.25×, 1.5× or 2×.
 
 Audio, subtitles and speed are remembered for each series. On the keyboard: space (pause), arrows (10 seconds back or forward), F (full screen), C (subtitles), M (mute).
+
+> **On a computer, graphics acceleration must be on.** In Chrome or Edge: **Settings → System**, then restart the browser. Without it, HEVC videos play sound on a black screen. This applies to guests too.
 
 The browser plays MP4 and MKV with H.264, HEVC or AV1 video and AAC audio, if the device supports them. Other formats (AVI, AC3 audio) and subtitles made of images need VLC.
 
@@ -245,6 +247,7 @@ Every day the app copies the list to `dati/backup` and keeps the last 14 copies.
 |---|---|
 | Error 502 right after restarting the NAS | The app is still starting: try again in a minute |
 | "Il PC di casa è spento, oppure l'aiutante è chiuso" (the PC is off or the helper is closed) | Turn the PC on, or run `npm run aiutante` |
+| Sound but no picture | The video is HEVC and that computer cannot decode it. In Chrome or Edge: **Settings → System**, turn on graphics acceleration and restart the browser. Edge may also ask for "HEVC Video Extensions" from the Microsoft Store. A very old graphics card is not enough |
 | Video plays without sound | The browser cannot read that audio format: use VLC, or convert the file |
 | A language or subtitle is greyed out in the player | The browser cannot read that track: use VLC, or convert the file |
 | A guest forgot the password | **Amici → Nuovo invito** (new invitation): their list is kept |
@@ -357,7 +360,7 @@ On the entry page they choose **Ospite** (guest) and enter their name and passwo
 
 ![Details of a title for a guest](screenshots/ospite-scheda.webp)
 
-The player is the same, without VLC. One video at a time: opening one on the phone stops the one on the computer. Near the end the episode is marked as seen.
+The player is the same, without VLC: on a computer, [graphics acceleration must be on](#6-watching-an-episode). One video at a time: opening one on the phone stops the one on the computer. Near the end the episode is marked as seen.
 
 <p>
 <img src="screenshots/telefono-ospite.webp" alt="Guest home page on a phone" width="250">

@@ -4,7 +4,7 @@ import {
   type Anime, type DatiScheda, type Luogo, type Stato, type Tipo, type Visione,
 } from './api.ts'
 import { Finestra, useAzione } from './Pannelli.tsx'
-import { useSchermo } from './schermo.ts'
+import { useQui } from './schermo.ts'
 import { Icona } from './Icone.tsx'
 
 /*
@@ -329,7 +329,7 @@ export function AggiungiAltro({ chiudi, carica, apri }: { chiudi: () => void; ca
 /** Stagioni con dentro gli episodi. Se ne apre una per volta: con 9 stagioni la scheda resta corta. */
 export function Stagioni({ v, scheda, guarda }: { v: Visione; scheda: DatiScheda; guarda: (v: Visione, file: number, episodio: number) => void }) {
   const stagioni = v.anime.stagioni ?? []
-  const qui = useSchermo() === 'qui'
+  const qui = useQui()
   const prossima = v.stato === 'completato' ? undefined : stagioni.find((s) => v.episodio + 1 >= s.primo && v.episodio + 1 < s.primo + s.episodi)
   const [aperta, setAperta] = useState<number | null>(prossima?.numero ?? (stagioni.length === 1 ? stagioni[0].numero : null))
   const speciali = scheda.riepiloghi ?? []
@@ -425,7 +425,7 @@ export function Punto({ v, occupato, vai }: { v: { episodio: number; anime: Pick
 
 /** Più file dello stesso film: qualità o lingue diverse. */
 export function Versioni({ v, scheda, guarda }: { v: Visione; scheda: DatiScheda; guarda: (v: Visione, file: number, episodio: number) => void }) {
-  const qui = useSchermo() === 'qui'
+  const qui = useQui()
   const file = (scheda.versioni ?? []).filter((f) => !qui || f.luogo === 'archivio')
   if (v.anime.stagioni || file.length < 2) return null
   return (

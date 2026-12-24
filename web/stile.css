@@ -75,7 +75,7 @@ html { scroll-padding: 150px 0 80px; }
 .stati { display: flex; flex-wrap: wrap; gap: 4px; }
 .stati button { border-color: transparent; background: none; color: var(--tenue); gap: 6px; }
 .stati button:hover { background: var(--piano2); color: var(--testo); }
-.stati button[aria-pressed='true'], .viste button[aria-pressed='true'] { background: var(--attivo); border-color: var(--attivo); color: var(--su-attivo); }
+.stati button[aria-pressed='true'], .viste button[aria-pressed='true'], .apri-in button[aria-pressed='true'] { background: var(--attivo); border-color: var(--attivo); color: var(--su-attivo); }
 .stati button[aria-pressed='true'] { font-weight: 600; }
 .stati span { font-weight: 400; font-variant-numeric: tabular-nums; }
 .filtri { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: end; }
@@ -93,6 +93,10 @@ html { scroll-padding: 150px 0 80px; }
 .viste button + button { margin-left: -1px; }
 .viste button:first-child { border-radius: 8px 0 0 8px; }
 .viste button:last-child { border-radius: 0 8px 8px 0; }
+.apri-in { display: flex; align-items: center; flex-wrap: wrap; margin: 12px 0; }
+.apri-in span { margin-right: 12px; }
+.apri-in button { border-radius: 8px 0 0 8px; }
+.apri-in button + button { margin-left: -1px; border-radius: 0 8px 8px 0; }
 .esito { display: flex; gap: 14px; }
 
 .lista { background: var(--piano); border: 1px solid var(--bordo); border-radius: 12px; overflow: hidden; }

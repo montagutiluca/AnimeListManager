@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react'
+import { createContext, useContext, useSyncExternalStore } from 'react'
 
 export const ANDROID = /Android/i.test(navigator.userAgent)
 /** Telefoni e tablet guardano sempre nell'app. */
@@ -21,6 +21,12 @@ export function leggiSchermo(): Schermo | null {
 export function scegliSchermo(s: Schermo) {
   localStorage.setItem(CHIAVE, s)
   for (const f of avvisa) f()
+}
+/** Scelta fatta in una scheda: vale finché resta aperta e non cambia quella del computer. */
+export const NelBrowser = createContext(false)
+export function useQui() {
+  const scelto = useContext(NelBrowser)
+  return useSchermo() === 'qui' || scelto
 }
 export function useSchermo() {
   return useSyncExternalStore((f) => {

@@ -119,7 +119,7 @@ Nella lista, un **!** rosso accanto a **NAS** o **Locale** dice che la serie è 
 ![Scelta tra browser e VLC](screenshots/dove-guardare.webp)
 
 - **Qui, nel browser**: per il portatile e fuori casa. Funziona con i file sul NAS.
-- **In VLC**: per il PC di casa. Serve l'[aiutante](#collegare-il-pc).
+- **In VLC**: per il PC di casa. Serve l'[aiutante](#collegare-il-pc). In ogni scheda, **Apri i video → Nel browser** vale per quella volta, anche per una serie già finita.
 
 ![Lettore nel browser](screenshots/lettore.webp)
 
@@ -130,6 +130,8 @@ Il pulsante con i cursori apre il menu del lettore:
 - **Velocità**: 1×, 1,25×, 1,5× o 2×.
 
 Audio, sottotitoli e velocità restano memorizzati per ogni serie. Con la tastiera: spazio (pausa), frecce (10 secondi avanti o indietro), F (schermo intero), C (sottotitoli), M (togli l'audio).
+
+> **Sul computer serve l'accelerazione grafica attiva.** In Chrome o Edge: **Impostazioni → Sistema**, poi riavvia il browser. Senza, i video HEVC si sentono ma lo schermo resta nero. Vale anche per gli ospiti.
 
 Il browser legge MP4 e MKV con video H.264, HEVC o AV1 e audio AAC, se il dispositivo li supporta. Per gli altri formati (AVI, audio AC3) e per i sottotitoli fatti di immagini serve VLC.
 
@@ -242,6 +244,7 @@ Ogni giorno l'app copia la lista in `dati/backup` e tiene le ultime 14 copie. Pe
 |---|---|
 | Errore 502 subito dopo un riavvio del NAS | L'app sta ancora partendo: riprova dopo un minuto |
 | "Il PC di casa è spento, oppure l'aiutante è chiuso" | Accendi il PC, oppure esegui `npm run aiutante` |
+| Il video si sente ma non si vede | È in HEVC e quel computer non lo legge. In Chrome o Edge: **Impostazioni → Sistema**, attiva l'accelerazione grafica e riavvia il browser. Edge può chiedere anche "Estensioni video HEVC" dal Microsoft Store. Una scheda video molto vecchia non basta |
 | Il video si vede ma non si sente | L'audio è in un formato che il browser non legge: usa VLC, oppure converti il file |
 | Una lingua o un sottotitolo è in grigio nel lettore | Il browser non sa leggere quella traccia: usa VLC, oppure converti il file |
 | Un ospite ha dimenticato la password | **Amici → Nuovo invito**: la sua lista resta |
@@ -329,7 +332,7 @@ Dalla pagina d'ingresso si sceglie **Ospite** e si entra con nome e password.
 
 ![Scheda di un titolo per un ospite](screenshots/ospite-scheda.webp)
 
-Il lettore è lo stesso, senza VLC. Si guarda un video per volta: aprendone uno sul telefono, quello sul computer si ferma. Verso la fine l'episodio si segna visto.
+Il lettore è lo stesso, senza VLC: sul computer serve l'[accelerazione grafica attiva](#6-guardare-un-episodio). Si guarda un video per volta: aprendone uno sul telefono, quello sul computer si ferma. Verso la fine l'episodio si segna visto.
 
 <p>
 <img src="screenshots/telefono-ospite.webp" alt="Home di un ospite sul telefono" width="250">

@@ -33,6 +33,7 @@ Una lista di anime personale, che tieni in casa tua: che cosa hai visto, a che e
 
 - [Node.js](https://nodejs.org) 26 o successivo (esegue TypeScript direttamente e contiene già SQLite).
 - Windows 10 o 11 per VLC, notifiche e Cestino; [VLC](https://www.videolan.org) per guardare i video sul PC.
+- Per guardare nel browser da un computer: Chrome o Edge con l'**accelerazione grafica attiva** e una scheda video che legga l'HEVC. Senza, i video HEVC si sentono ma lo schermo resta nero; quelli in H.264 si vedono comunque.
 - Facoltativi: una chiave gratuita di [TMDB](https://www.themoviedb.org/settings/api) per i testi in italiano, un profilo AniList, un NAS con i contenitori (provato su un QNAP ARM a 64 bit).
 
 ## Per iniziare

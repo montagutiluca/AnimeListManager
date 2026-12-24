@@ -9,7 +9,7 @@ import { CollegaFile } from './FileSingoli.tsx'
 import { Rinomina } from './Rinomina.tsx'
 import { Archivia, Spostamenti } from './Archivia.tsx'
 import { Uscita } from './Novita.tsx'
-import { TELEFONO, useSchermo } from './schermo.ts'
+import { NelBrowser, TELEFONO, useQui, useSchermo } from './schermo.ts'
 import { LingueNeiFile, MenuLingue } from './Lingue.tsx'
 import { Icona, Romaji } from './Icone.tsx'
 import { VisibileOspiti } from './Visibilita.tsx'
@@ -78,7 +78,7 @@ const RELAZIONI: Record<string, string> = {
 }
 const ORDINE_RELAZIONI = Object.keys(RELAZIONI)
 
-export function Scheda({ v, visioni, amici, chiudi, carica, apri, guarda, sulWeb, messaggio, impostazioni }: {
+export function Scheda({ v, visioni, amici, chiudi, carica, apri, guarda: apriVideo, sulWeb, messaggio, impostazioni }: {
   v: Visione; visioni: Visione[]; amici: Amico[]; chiudi: () => void; carica: () => Promise<void>; apri: (id: number) => void
   guarda: (v: Visione, file: number, episodio: number, qui?: boolean) => void
   impostazioni: () => void
@@ -87,6 +87,8 @@ export function Scheda({ v, visioni, amici, chiudi, carica, apri, guarda, sulWeb
   const [scheda, setScheda] = useState<DatiScheda | null>(null)
   const [rinomina, setRinomina] = useState(false)
   const [archivia, setArchivia] = useState(false)
+  const [nelBrowser, setNelBrowser] = useState(false)
+  const guarda: typeof apriVideo = (x, file, ep, qui) => apriVideo(x, file, ep, qui || nelBrowser)
   const [episodio, setEpisodio] = useState(String(v.episodio))
   const [note, setNote] = useState(v.note)
   const [conferma, setConferma] = useState(false)
@@ -128,7 +130,7 @@ export function Scheda({ v, visioni, amici, chiudi, carica, apri, guarda, sulWeb
     .sort((a, b) => ORDINE_RELAZIONI.indexOf(a.tipo) - ORDINE_RELAZIONI.indexOf(b.tipo))
 
   return (
-    <Finestra titolo={anime.titolo} chiudi={chiudi} laterale>
+    <NelBrowser value={nelBrowser}><Finestra titolo={anime.titolo} chiudi={chiudi} laterale>
       <div className="intestazione">
         <img src={anime.copertina ?? undefined} alt="" />
         <div>
@@ -153,7 +155,7 @@ export function Scheda({ v, visioni, amici, chiudi, carica, apri, guarda, sulWeb
 
       {rinomina && <Rinomina animeId={anime.id} titolo={anime.titolo} chiudi={() => setRinomina(false)} carica={async () => { await Promise.all([carica(), ricarica()]) }} />}
       {archivia && <Archivia animeId={anime.id} titolo={anime.titolo} chiudi={() => setArchivia(false)} carica={async () => { await Promise.all([carica(), ricarica()]) }} />}
-      {scheda && <Dove archivia={() => setArchivia(true)}
+      {scheda && <Dove nelBrowser={setNelBrowser} archivia={() => setArchivia(true)}
         spostamento={(id, azione) => void esegui(async () => { await chiama('POST', `/spostamenti/${id}/${azione}`); await ricarica() })} rinomina={() => setRinomina(true)} v={v}
         collega={<CollegaFile key={anime.id} v={v} occupato={occupato} esegui={esegui} fatto={ricarica} />}
         scollega={(id) => void esegui(async () => { await chiama('PUT', `/file/${id}/anime`, { animeId: null, episodio: null }); await ricarica() })}
@@ -301,7 +303,7 @@ export function Scheda({ v, visioni, amici, chiudi, carica, apri, guarda, sulWeb
           : <button onClick={() => setConferma(true)}><Icona nome="elimina" />Elimina dalla lista</button>}
       </section>
       {messaggio}
-    </Finestra>
+    </Finestra></NelBrowser>
   )
 }
 
@@ -350,7 +352,7 @@ const sulNas = (scheda: DatiScheda, episodio: number) => scheda.file.find((f) =>
 const titoloRiepilogo = (nome: string) => /\dR\s*-\s*(.+)\.\w+$/.exec(nome)?.[1] ?? 'Riepilogo'
 
 function Episodi({ v, scheda, guarda }: { v: Visione; scheda: DatiScheda; guarda: (v: Visione, file: number, episodio: number) => void }) {
-  const qui = useSchermo() === 'qui'
+  const qui = useQui()
   const riepiloghi = (scheda.riepiloghi ?? []).filter((r) => !qui || r.luogo === 'archivio')
   const extra = (r: NonNullable<DatiScheda['riepiloghi']>[number]) => (
     <li key={`r${r.id}`} data-visto={r.episodio < v.episodio}>
@@ -435,8 +437,9 @@ function Correzioni({ v, scheda, occupato, invia, esegui, ricarica }: {
   )
 }
 
-function Dove({ v, scheda, occupato, rinomina, guarda, sulWeb, apriCartella, salva, togli, collega, scollega, archivia, spostamento }: {
+function Dove({ nelBrowser, v, scheda, occupato, rinomina, guarda, sulWeb, apriCartella, salva, togli, collega, scollega, archivia, spostamento }: {
   archivia: () => void; spostamento: (id: number, azione: 'annulla' | 'riprova' | 'lascia') => void
+  nelBrowser: (si: boolean) => void
   collega: ReactNode; scollega: (file: number) => void
   v: Visione; scheda: DatiScheda; occupato: boolean; rinomina: () => void
   guarda: (v: Visione, file: number, episodio: number, qui?: boolean) => void
@@ -447,6 +450,9 @@ function Dove({ v, scheda, occupato, rinomina, guarda, sulWeb, apriCartella, sal
 }) {
   const schermo = useSchermo()
   const qui = schermo === 'qui'
+  const web = useQui()
+  // Senza la scelta, a serie finita non c'è un prossimo episodio e resterebbe solo VLC.
+  const sceglie = schermo === 'vlc' && [...scheda.file, ...(scheda.versioni ?? []), ...(scheda.riepiloghi ?? [])].some((f) => f.luogo === 'archivio')
   const altri = altro(v.anime)
   const prossimo = v.prossimo && nomeEpisodi(v.anime, v.episodio + 1, v.prossimo.fino)
   const [url, setUrl] = useState('')
@@ -463,12 +469,12 @@ function Dove({ v, scheda, occupato, rinomina, guarda, sulWeb, apriCartella, sal
   return (
     <section>
       <h3>Dove guardarlo</h3>
-      {v.prossimo && qui && !v.prossimo.nas && <p className="tenue">{altri ? 'Il prossimo video' : `L'episodio ${v.episodio + 1}`} è solo sul PC di casa: per vederlo {TELEFONO ? 'dal telefono' : 'nel browser'} spostalo sul NAS.</p>}
-      {v.prossimo && (!qui || v.prossimo.nas) && (<div className="azioni">
+      {v.prossimo && web && !v.prossimo.nas && <p className="tenue">{altri ? 'Il prossimo video' : `L'episodio ${v.episodio + 1}`} è solo sul PC di casa: per vederlo {TELEFONO ? 'dal telefono' : 'nel browser'} spostalo sul NAS.</p>}
+      {v.prossimo && (!web || v.prossimo.nas) && (<div className="azioni">
         <button className="primario" onClick={() => guarda(v, v.prossimo!.id, v.episodio + 1)}>
           <Icona nome="play" piena />{v.ripresa ? `Riprendi ${prossimo} da ${orologio(v.ripresa.secondi)}` : `Guarda ${prossimo}`}
         </button>
-        {schermo === 'vlc' && v.prossimo.nas && <button onClick={() => guarda(v, v.prossimo!.nas!, v.episodio + 1, true)}>Guarda nel browser</button>}
+        {!web && schermo === 'vlc' && v.prossimo.nas && <button onClick={() => guarda(v, v.prossimo!.nas!, v.episodio + 1, true)}>Guarda nel browser</button>}
       </div>)}
       {scheda.luoghi.length === 0 && <p className="tenue">Nessun file collegato. {altri ? 'I file si collegano dal pulsante Abbina i file, nella sezione Altri video.' : 'Le serie intere si collegano dal pulsante File in alto, un singolo file da qui.'}</p>}
       <ul className="righe">
@@ -499,6 +505,13 @@ function Dove({ v, scheda, occupato, rinomina, guarda, sulWeb, apriCartella, sal
       </ul>
       <Problemi v={v} righe={scheda.problemi ?? []} />
       {scheda.soloLettura && <p className="tenue">Questi file sono in sola lettura: l'app li apre, ma non li rinomina e non li sposta.</p>}
+      {sceglie && (
+        <div className="apri-in" role="group" aria-label="Dove aprire i video">
+          <span>Apri i video</span>
+          <button aria-pressed={!web} onClick={() => nelBrowser(false)}>In VLC</button>
+          <button aria-pressed={web} onClick={() => nelBrowser(true)}>Nel browser</button>
+        </div>
+      )}
       {!altri && scheda.file.length > 0 && (
         <details>
           <summary>Scegli un episodio ({new Set(scheda.file.map((f) => f.id)).size} file)</summary>
@@ -514,7 +527,7 @@ function Dove({ v, scheda, occupato, rinomina, guarda, sulWeb, apriCartella, sal
               ) : (
                 <button key={f.id} title={f.nome} aria-label={`Guarda ${nomeEpisodi(v.anime, f.episodio, f.fino)}${f.fino <= v.episodio ? ', già visto' : ''}`}
                   data-visto={f.fino <= v.episodio} style={f.fino > f.episodio ? { gridColumn: `span ${Math.min(4, f.fino - f.episodio + 1)}` } : undefined}
-                  onClick={() => { const e = f.fino > f.episodio && v.episodio >= f.episodio && v.episodio < f.fino ? v.episodio + 1 : f.episodio; guarda(v, (qui && sulNas(scheda, e)?.id) || f.id, e) }}>{tratto(f.episodio, f.fino)}</button>
+                  onClick={() => { const e = f.fino > f.episodio && v.episodio >= f.episodio && v.episodio < f.fino ? v.episodio + 1 : f.episodio; guarda(v, (web && sulNas(scheda, e)?.id) || f.id, e) }}>{tratto(f.episodio, f.fino)}</button>
               ))}
             </div>
           ))}

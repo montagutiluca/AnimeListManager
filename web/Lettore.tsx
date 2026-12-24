@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type Rea
 import { chiama, orologio, sigla, tratto, unico, type Dati } from './api.ts'
 import { Comandi, MISURE, Sottotitoli, type Misura, type Scelte } from './Comandi.tsx'
 import { Icona } from './Icone.tsx'
+import { leggeHevc, senzaImmagini } from './aiutoVideo.ts'
 import { ANDROID, TELEFONO } from './schermo.ts'
 import { accendi, attuale, conAudio, conSottotitoli, daRicordare, vociAudio, vociSottotitoli, type Preferenze, type Tracce } from './tracce.ts'
 
@@ -203,7 +204,7 @@ export function Lettore({ anime, aperto, collega, salvataggio, preferenze, conta
       // Chrome non segnala un audio che non sa leggere: il video va avanti muto.
       const c = e as HTMLVideoElement & { webkitAudioDecodedByteCount?: number }
       if (c.webkitAudioDecodedByteCount === 0) setProblema(`Questo video è senza audio, oppure il browser non sa leggerlo.${passaAVlc ? ' In quel caso aprilo in VLC.' : ' Prova con Chrome o Edge.'}`)
-      else if (!e.videoWidth) setProblema(`Il browser legge l'audio ma non le immagini di questo video.${passaAVlc ? ' Aprilo in VLC.' : ' Prova con Chrome o Edge.'}`)
+      else if (!e.videoWidth) setProblema(senzaImmagini({ hevc: leggeHevc(), telefono: TELEFONO, vlc: Boolean(passaAVlc) }))
     }
   }
   const guasto = async () => {
@@ -283,7 +284,7 @@ export function Lettore({ anime, aperto, collega, salvataggio, preferenze, conta
         </div>
       )}
       {impossibile && (
-        <p role="status">Il browser non può aprire questo formato. {passaAVlc ? <>In VLC si vede{punto > 0 ? ` e riparte da ${orologio(punto)}` : ''}{!TELEFONO && ': apri il file che si scarica'}. Quando torni qui ti chiedo se lo hai visto.</> : 'Prova con Chrome o Edge.'}</p>
+        <p role="status">Il browser non può aprire questo formato. {passaAVlc ? <>In VLC si vede{punto > 0 ? ` e riparte da ${orologio(punto)}` : ''}{!TELEFONO && ': apri il file che si scarica'}. Quando torni qui ti chiedo se lo hai visto.</> : leggeHevc() ? 'Prova da un altro dispositivo.' : senzaImmagini({ hevc: false, telefono: TELEFONO, vlc: false })}</p>
       )}
       {problema && <p role="alert" className="errore">{problema}</p>}
       <div className="azioni">

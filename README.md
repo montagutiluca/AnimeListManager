@@ -35,6 +35,7 @@ A personal, self-hosted anime list: what you have seen, which episode you are on
 
 - [Node.js](https://nodejs.org) 26 or later (TypeScript runs directly, SQLite is built in).
 - Windows 10 or 11 for VLC, notifications and the Recycle Bin; [VLC](https://www.videolan.org) for playback on the PC.
+- To watch in the browser on a computer: Chrome or Edge with **graphics acceleration turned on** and a graphics card that decodes HEVC. Without it, HEVC videos play sound on a black screen; H.264 ones still work.
 - Optional: a free [TMDB](https://www.themoviedb.org/settings/api) key for Italian texts, an AniList account, a NAS with containers (tested on a QNAP, ARM 64-bit).
 
 ## Quick start
