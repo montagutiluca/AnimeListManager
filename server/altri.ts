@@ -1,4 +1,5 @@
 import { basename, dirname } from 'node:path'
+import { TIPI } from './ammessi.ts'
 import { cercaPerId, salvaMedia, testoSemplice, type CercaPerId } from './anilist.ts'
 import { transazione, type DB } from './db.ts'
 import { ErroreDati } from './errori.ts'
@@ -15,7 +16,7 @@ import { creaChiedi, impostaSinossi, leggiChiave, scaricaMappa, type Chiedi, typ
  * I dati vengono da TMDB, ma niente entra nella lista senza la conferma dell'utente.
  */
 
-export const TIPI = ['film', 'telefilm', 'cartone', 'spettacolo', 'documentario', 'amatoriale'] as const
+export { TIPI }
 export type Tipo = (typeof TIPI)[number]
 const DI_SERIE: Tipo[] = ['telefilm', 'cartone', 'documentario', 'spettacolo']
 
@@ -388,7 +389,11 @@ export function creaAltri(db: DB, o: { cerca?: CercaPerId; mappa?: Mappa; chiedi
     /** Scheda senza file: da TMDB o scritta a mano. */
     async crea(d: { tipo: Tipo; titolo?: string; serie?: boolean; tmdb?: { tipo: 'tv' | 'movie'; id: number }; stato: Parameters<typeof creaVisione>[2]['stato'] }) {
       const gia = d.tmdb && schedaTmdb(d.tmdb)
-      if (gia) throw new ErroreDati('È già tra gli altri video', 409)
+      if (gia) {
+        if (db.prepare('SELECT 1 FROM visione WHERE anime_id = ?').get(gia)) throw new ErroreDati('È già tra gli altri video', 409)
+        // Tolta dalla lista, ma conservata perché la segue un ospite.
+        return { id: creaVisione(db, gia, { stato: d.stato }), animeId: gia }
+      }
       const c = d.tmdb ? await api()(`/${d.tmdb.tipo}/${d.tmdb.id}`, 'it-IT') : null
       if (d.tmdb && !c) throw new ErroreDati('Questa scheda non c\'è più su TMDB', 404)
       const x = c ? candidato(c, d.tmdb!.tipo) : null
@@ -531,6 +536,18 @@ function sposta(db: DB, id: number, prima: ReturnType<typeof inFila>, dopo: Retu
     for (const d of db.prepare('SELECT id, da, a FROM visto WHERE visione_id = ?').all(v.id) as { id: number; da: number; a: number }[]) {
       const da = nuovo(d.da), al = nuovo(d.a)
       if (da !== null && al !== null) db.prepare('UPDATE visto SET da = ?, a = ? WHERE id = ?').run(da, Math.max(da, al), d.id)
+    }
+  }
+  // Lo stesso per gli ospiti. Gli avvisi delle visioni insieme hanno i numeri vecchi: si perdono.
+  for (const v of db.prepare('SELECT id, episodio FROM ospite_visione WHERE anime_id = ?').all(id) as { id: number; episodio: number }[]) {
+    db.prepare('UPDATE ospite_visione SET episodio = ? WHERE id = ?').run(Math.min(totale, nuovo(v.episodio) ?? v.episodio), v.id)
+    db.prepare('DELETE FROM ospite_insieme WHERE ospite_visione_id = ?').run(v.id)
+    const r = db.prepare('SELECT episodio FROM ospite_ripresa WHERE ospite_visione_id = ?').get(v.id) as { episodio: number } | undefined
+    const n = r && nuovo(r.episodio)
+    if (r) n == null ? db.prepare('DELETE FROM ospite_ripresa WHERE ospite_visione_id = ?').run(v.id) : db.prepare('UPDATE ospite_ripresa SET episodio = ? WHERE ospite_visione_id = ?').run(n, v.id)
+    for (const d of db.prepare('SELECT id, da, a FROM ospite_visto WHERE ospite_visione_id = ?').all(v.id) as { id: number; da: number; a: number }[]) {
+      const da = nuovo(d.da), al = nuovo(d.a)
+      if (da !== null && al !== null) db.prepare('UPDATE ospite_visto SET da = ?, a = ? WHERE id = ?').run(da, Math.max(da, al), d.id)
     }
   }
   for (const f of db.prepare('SELECT luogo, percorso, episodio FROM file_singolo WHERE anime_id = ?').all(id) as { luogo: string; percorso: string; episodio: number }[]) {

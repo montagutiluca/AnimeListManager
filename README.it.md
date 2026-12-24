@@ -2,7 +2,7 @@
 
 [English](README.md) · **Italiano**
 
-Una lista di anime personale, che tieni in casa tua: che cosa hai visto, a che episodio sei, con chi lo guardi e dove trovarlo (file sul PC, sul NAS o pagina web). Funziona su un PC Windows o in un contenitore su un NAS, per un solo utente.
+Una lista di anime personale, che tieni in casa tua: che cosa hai visto, a che episodio sei, con chi lo guardi e dove trovarlo (file sul PC, sul NAS o pagina web). Funziona su un PC Windows o in un contenitore su un NAS. La gestisce una persona; gli amici invitati hanno un accesso loro, con la propria lista.
 
 ![La lista degli anime in corso](docs/screenshots/lista.webp)
 
@@ -11,7 +11,8 @@ Una lista di anime personale, che tieni in casa tua: che cosa hai visto, a che e
 - **Lista** con cinque stati, voti, note, rewatch e un avanzamento separato per ogni gruppo di amici. Tre viste, tema chiaro e scuro.
 - **Schede in italiano**: titoli, sinossi ed episodi da AniList, Wikipedia e TMDB; dove manca l'italiano resta l'inglese.
 - **I tuoi file**: riconosce serie, stagione ed episodio dal nome, propone l'abbinamento e aspetta la tua conferma. Segnala gli episodi mancanti.
-- **Riproduzione** in VLC sul PC, oppure nel browser su telefono e portatile. L'episodio si segna visto verso la fine, e si può annullare.
+- **Riproduzione** in VLC sul PC, oppure nel browser su telefono e portatile. L'episodio si segna visto verso la fine, e si può annullare. Nel lettore scegli lingua dell'audio, sottotitoli e velocità, ricordati per ogni serie.
+- **Accesso per gli amici**, su invito: sfogliano il catalogo del NAS, guardano dal browser e tengono lista, voti e note propri. Gli episodi visti insieme avanzano per tutti e due.
 - **Rinomina** con i titoli italiani degli episodi e **spostamento** di quelli visti dal PC al NAS, con controllo della copia.
 - **Nuovi episodi**: etichetta, pagina dedicata e notifica di Windows.
 - **Stagioni che mancano** alle serie che segui.
@@ -23,6 +24,10 @@ Una lista di anime personale, che tieni in casa tua: che cosa hai visto, a che e
 | Griglia, tema scuro | Telefono |
 |---|---|
 | ![Vista a griglia](docs/screenshots/griglia-scura.webp) | <img src="docs/screenshots/telefono-griglia.webp" alt="Griglia compatta sul telefono" width="260"> |
+
+| Lettore nel browser | Home di un ospite |
+|---|---|
+| ![Lettore con il menu di audio e sottotitoli](docs/screenshots/lettore.webp) | ![Home di un ospite](docs/screenshots/ospite-home.webp) |
 
 ## Che cosa serve
 
@@ -47,13 +52,13 @@ Primi passi, installazione sul NAS e uso di tutti i giorni: **[guida d'uso](docs
 ## I tuoi dati
 
 - Sta tutto nella cartella `dati`: lista, impostazioni, copie giornaliere. Git la ignora, insieme a `.env`.
-- Sul PC l'app risponde solo a quel computer. Quando è aperta alla rete la password è obbligatoria.
+- Sul PC l'app risponde solo a quel computer. Quando è aperta alla rete la password è obbligatoria. Gli ospiti sono spenti finché non li attivi, e non vedono mai le tue note, i tuoi voti o i nomi dei file.
 - Verso AniList, TMDB e Wikipedia partono solo ID e titoli di anime, film e serie, comprese le ricerche. Per i nuovi episodi legge ogni 15 minuti gli elenchi pubblici di tre siti. Se attivi la sincronizzazione, ad AniList arrivano anche stati, episodi, rewatch e, se vuoi, i voti.
 - L'app non scarica e non ospita video. I siti a cui può rimandare sono indipendenti da questo progetto: verifica di poterli usare nel tuo Paese.
 
 ## Sviluppo
 
-`npm test` esegue le prove, `npm run check` controlla i tipi. Le scelte di progetto sono in [PROGETTO.md](PROGETTO.md).
+`npm test` esegue le prove, `npm run check` controlla i tipi. Le scelte di progetto sono in [PROGETTO.md](PROGETTO.md) e, per la versione 2, in [PROGETTO-2.0.md](PROGETTO-2.0.md).
 
 | Cartella | Contenuto |
 |---|---|

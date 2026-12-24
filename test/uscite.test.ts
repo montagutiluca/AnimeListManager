@@ -114,6 +114,24 @@ test('AnimeUnity: elenco JSON, sub e doppiato con la stessa pagina', async () =>
   assert.deepEqual(nuovi(db), { 1: '7 AnimeUnity' })
   db.prepare("UPDATE visione SET lingua = 'ita'").run()
   assert.deepEqual(nuovi(db), { 1: '5 ita AnimeUnity' })
+  // Con tutte e due vale la prima che esce: qui la sottotitolata è più avanti.
+  db.prepare("UPDATE visione SET lingua = 'sub,ita'").run()
+  assert.deepEqual(nuovi(db), { 1: '7 AnimeUnity' })
+  // L'inglese non ha un sito: si segue la sottotitolata, come quando la lingua non è indicata.
+  db.prepare("UPDATE visione SET lingua = 'eng'").run()
+  assert.deepEqual(nuovi(db), { 1: '7 AnimeUnity' })
+})
+
+test('con due lingue, se una versione è vecchia si avvisa per l\'altra', async () => {
+  const db = prepara([{ id: 1, visto: 4, episodi: 12, uscita: 'FINISHED', lingua: 'sub,ita' }])
+  const scarica: Scarica = async (url) => {
+    const u = new URL(url)
+    if (u.hostname === 'animeunity.cv') return { url, testo: '{"data":[]}' }
+    if (u.pathname === '/rss/episodes') return { url, testo: u.hostname.includes('world') ? rss(aw('Uno', 'uno', '6', 1), aw('Uno (ITA)', 'uno-ita', '5', 2, true)) : rss() }
+    return { url, testo: 'https://anilist.co/anime/10' }
+  }
+  await creaUscite(db, { scarica, pausa: 0 }).aggiorna()
+  assert.deepEqual(nuovi(db), { 1: '5 ita AnimeWorld' })
 })
 
 test('AnimeWorld: gli episodi usciti dal feed si recuperano, e AnimeWorld viene prima degli altri siti', async () => {

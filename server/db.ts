@@ -65,6 +65,23 @@ CREATE TABLE IF NOT EXISTS file (
   UNIQUE (luogo, percorso)
 );
 CREATE INDEX IF NOT EXISTS file_gruppo ON file(gruppo);
+-- File che il browser non sa vedere o sentire, dall'elenco di VideoOptimizer. Segue il file quando cambia nome o posto.
+CREATE TABLE IF NOT EXISTS problema_web (
+  file_id INTEGER PRIMARY KEY REFERENCES file(id) ON DELETE CASCADE,
+  esito TEXT NOT NULL CHECK (esito IN ('chiuso','muto','forse')),
+  motivo TEXT NOT NULL,
+  byte INTEGER NOT NULL
+);
+-- Lingue trovate nelle tracce del file (vedi lingue.ts). Manca la riga se le tracce non lo dicono.
+CREATE TABLE IF NOT EXISTS traccia (
+  file_id INTEGER PRIMARY KEY REFERENCES file(id) ON DELETE CASCADE,
+  lingue TEXT NOT NULL
+);
+-- Lingua dei sottotitoli indicata a mano in VideoOptimizer, quando il file non la dice: "1:ita,2:eng".
+CREATE TABLE IF NOT EXISTS lingua_indicata (
+  file_id INTEGER PRIMARY KEY REFERENCES file(id) ON DELETE CASCADE,
+  valore TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS scansione (
   luogo TEXT PRIMARY KEY,
   letta_il INTEGER,
@@ -252,6 +269,64 @@ CREATE TABLE IF NOT EXISTS opera (
 );
 -- Gruppi delle cartelle degli anime che anime non sono.
 CREATE TABLE IF NOT EXISTS gruppo_video (gruppo TEXT PRIMARY KEY);
+-- Lega le credenziali in accesso.json a un amico: sparisce con lui e non torna se il suo numero viene riusato.
+CREATE TABLE IF NOT EXISTS ospite_chiave (amico_id INTEGER PRIMARY KEY REFERENCES amico(id) ON DELETE CASCADE, chiave TEXT NOT NULL UNIQUE);
+-- Liste degli ospiti: separate da "visione", così nessuna query dell'amministratore le può mischiare alle sue.
+-- visione_id: la visione dell'amministratore da cui arriva un titolo "insieme".
+CREATE TABLE IF NOT EXISTS ospite_visione (
+  id INTEGER PRIMARY KEY,
+  amico_id INTEGER NOT NULL REFERENCES amico(id) ON DELETE CASCADE,
+  anime_id INTEGER NOT NULL REFERENCES anime(id) ON DELETE CASCADE,
+  visione_id INTEGER REFERENCES visione(id) ON DELETE SET NULL,
+  in_lista INTEGER NOT NULL DEFAULT 1,
+  stato TEXT NOT NULL CHECK (stato IN ('in_corso','completato','in_pausa','droppato','da_guardare')),
+  episodio INTEGER NOT NULL DEFAULT 0 CHECK (episodio >= 0),
+  voto INTEGER CHECK (voto BETWEEN 1 AND 10),
+  note TEXT NOT NULL DEFAULT '',
+  iniziata_il INTEGER,
+  finita_il INTEGER,
+  vista_il INTEGER,
+  creata_il INTEGER NOT NULL,
+  UNIQUE (amico_id, anime_id)
+);
+CREATE INDEX IF NOT EXISTS ospite_visione_anime ON ospite_visione(anime_id);
+CREATE INDEX IF NOT EXISTS ospite_visione_visione ON ospite_visione(visione_id);
+CREATE TABLE IF NOT EXISTS ospite_ripresa (
+  ospite_visione_id INTEGER PRIMARY KEY REFERENCES ospite_visione(id) ON DELETE CASCADE,
+  episodio INTEGER NOT NULL,
+  secondi INTEGER NOT NULL,
+  durata INTEGER NOT NULL,
+  il INTEGER NOT NULL
+);
+-- Audio, sottotitoli e velocità scelti per una serie. amico_id NULL: l'amministratore.
+CREATE TABLE IF NOT EXISTS preferenza_video (
+  amico_id INTEGER REFERENCES amico(id) ON DELETE CASCADE,
+  anime_id INTEGER NOT NULL REFERENCES anime(id) ON DELETE CASCADE,
+  valore TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS preferenza_video_una ON preferenza_video(coalesce(amico_id, 0), anime_id);
+-- Diario degli ospiti: visti da sé, oppure segnati dalla visione dell'amministratore.
+CREATE TABLE IF NOT EXISTS ospite_visto (
+  id INTEGER PRIMARY KEY,
+  ospite_visione_id INTEGER NOT NULL REFERENCES ospite_visione(id) ON DELETE CASCADE,
+  da INTEGER NOT NULL,
+  a INTEGER NOT NULL,
+  il INTEGER NOT NULL,
+  origine TEXT NOT NULL CHECK (origine IN ('sua','insieme'))
+);
+CREATE INDEX IF NOT EXISTS ospite_visto_visione ON ospite_visto(ospite_visione_id);
+-- Avanzamenti segnati dalla visione dell'amministratore, con la posizione prima e dopo: servono ad annullarli.
+CREATE TABLE IF NOT EXISTS ospite_insieme (
+  id INTEGER PRIMARY KEY,
+  ospite_visione_id INTEGER NOT NULL REFERENCES ospite_visione(id) ON DELETE CASCADE,
+  visione_id INTEGER NOT NULL REFERENCES visione(id) ON DELETE CASCADE,
+  prima TEXT NOT NULL,
+  dopo TEXT NOT NULL,
+  il INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ospite_insieme_voce ON ospite_insieme(ospite_visione_id);
+CREATE INDEX IF NOT EXISTS ospite_insieme_visione ON ospite_insieme(visione_id);
+CREATE TABLE IF NOT EXISTS catalogo_nascosto (anime_id INTEGER PRIMARY KEY REFERENCES anime(id) ON DELETE CASCADE);
 -- AniList: ultimo stato concordato per ogni voce, visto dall'app (mio) e da AniList (suo). mio NULL = lasciata solo su AniList.
 -- Senza legame con anime: serve anche dopo un'eliminazione.
 CREATE TABLE IF NOT EXISTS sincro (

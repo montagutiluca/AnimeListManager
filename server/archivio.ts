@@ -5,6 +5,7 @@ import { TITOLO } from './titoli.ts'
 import { transazione, type DB } from './db.ts'
 import { ErroreDati } from './errori.ts'
 import { completaAltri, leggi as leggiAltro } from './altri.ts'
+import { togliSistemati } from './compatibilita.ts'
 import { dischiDi, elencaEpisodi, episodiSuDisco, leggiStagioni, sigla, type Stagione } from './stagioniVideo.ts'
 import { canonico, dividiTitolo, impronta, leggiPercorso, nomiPossibili, somiglianza, type Impronta, type Letto } from './nomi.ts'
 
@@ -14,8 +15,9 @@ export const chiaveGruppo = (luogo: Luogo, l: Letto) => [luogo, l.cartella, cano
 
 const senzaTipo = (p: string) => p.replace(/\.[^./\\]+$/, '')
 
-/** Il file ha cambiato nome: porta con sé id e collegamento. */
+/** Il video è stato convertito: porta con sé id e collegamento, non l'avviso che nel browser non andava. */
 function segue(db: DB, luogo: Luogo, da: string, a: string) {
+  db.prepare('DELETE FROM problema_web WHERE file_id IN (SELECT id FROM file WHERE luogo = ? AND percorso = ?)').run(luogo, da)
   db.prepare('UPDATE OR IGNORE file SET percorso = ? WHERE luogo = ? AND percorso = ?').run(a, luogo, da)
   db.prepare('UPDATE OR IGNORE file_singolo SET percorso = ? WHERE luogo = ? AND percorso = ?').run(a, luogo, da)
 }
@@ -61,7 +63,7 @@ export async function scansiona(db: DB, luogo: Luogo, leggi: () => Promise<strin
     })
     if (!righe.length && db.prepare(`SELECT 1 FROM file WHERE ${suoi}`).get()) throw new Error('la cartella risulta vuota')
     transazione(db, () => {
-      if (!altra) seguiConvertiti(db, luogo, righe.map((r) => r.percorso))
+      seguiConvertiti(db, luogo, righe.map((r) => r.percorso))
       // Gli id restano stabili per i file già noti: una pagina aperta continua a funzionare.
       const ins = db.prepare(`INSERT INTO file (luogo, percorso, gruppo, nome, cartella, stagione, extra, episodio, visto_il, riepilogo, fino)
         VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(luogo, percorso) DO UPDATE SET gruppo=excluded.gruppo, nome=excluded.nome,
@@ -91,7 +93,7 @@ let inCorso: Promise<void> | null = null
 export function scansionaTutto(db: DB, disco: Disco): Promise<void> {
   inCorso ??= inEsclusiva(() => Promise.all([...(Object.keys(disco.percorsi) as Luogo[]).map((l) => scansiona(db, l, () => disco.leggi(l))),
     ...(disco.altre ?? []).map((a) => scansiona(db, 'archivio', () => disco.leggi('archivio', a), a))]))
-    .then(() => { completaAbbinamenti(db); completaAltri(db) }).finally(() => { inCorso = null })
+    .then(() => { completaAbbinamenti(db); completaAltri(db); return togliSistemati(db, disco) }).finally(() => { inCorso = null })
   return inCorso
 }
 

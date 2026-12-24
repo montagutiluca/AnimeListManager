@@ -2,7 +2,7 @@
 
 **English** · [Italiano](README.it.md)
 
-A personal, self-hosted anime list: what you have seen, which episode you are on, who you are watching it with, and where to watch it (files on your PC, on your NAS, or a web page). It runs on a Windows PC or in a container on a NAS, for a single user.
+A personal, self-hosted anime list: what you have seen, which episode you are on, who you are watching it with, and where to watch it (files on your PC, on your NAS, or a web page). It runs on a Windows PC or in a container on a NAS. One person manages it; invited friends have their own access, with their own list.
 
 > The user interface is in **Italian only**. The [English guide](docs/guide.en.md) translates every label you need.
 
@@ -13,7 +13,8 @@ A personal, self-hosted anime list: what you have seen, which episode you are on
 - **List** with five states, ratings, notes, rewatches, and separate progress for each group of friends. Three views, light and dark theme.
 - **Italian details**: titles, synopsis and episode titles from AniList, Wikipedia and TMDB, falling back to English.
 - **Your files**: recognises series, season and episode from file names, suggests the match and lets you confirm it. Shows missing episodes.
-- **Playback** in VLC on the PC, or in the browser on phones and laptops. The episode is marked as seen near the end, with an undo.
+- **Playback** in VLC on the PC, or in the browser on phones and laptops. The episode is marked as seen near the end, with an undo. In the player you choose audio language, subtitles and speed, remembered for each series.
+- **Access for friends**, by invitation: they browse the NAS catalogue, watch in the browser and keep their own list, ratings and notes. Episodes watched together move forward for both.
 - **Renaming** with Italian episode titles, and **moving** watched episodes from the PC to the NAS, checked by hash.
 - **New episodes**: badge, dedicated page and Windows notification.
 - **Missing seasons** of the series you follow.
@@ -25,6 +26,10 @@ A personal, self-hosted anime list: what you have seen, which episode you are on
 | Grid, dark theme | Phone |
 |---|---|
 | ![Grid view](docs/screenshots/griglia-scura.webp) | <img src="docs/screenshots/telefono-griglia.webp" alt="Compact grid on a phone" width="260"> |
+
+| Player in the browser | Home page of a guest |
+|---|---|
+| ![Player with the audio and subtitle menu](docs/screenshots/lettore.webp) | ![Home page of a guest](docs/screenshots/ospite-home.webp) |
 
 ## Requirements
 
@@ -49,13 +54,13 @@ Next steps, NAS setup and daily use: **[user guide](docs/guide.en.md)**.
 ## Your data
 
 - Everything is in the `dati` folder: list, settings, daily backups. Git ignores it, together with `.env`.
-- On a PC the app only answers on that computer. When it is open to the network, a password is required.
+- On a PC the app only answers on that computer. When it is open to the network, a password is required. Guests are off until you turn them on, and never see your notes, your ratings or file names.
 - Only IDs and titles of anime, films and series (including what you search for) go to AniList, TMDB and Wikipedia. For new episodes it reads the public feeds of three web sites every 15 minutes. If you turn on AniList sync, it also sends states, episodes, rewatches and, if you choose so, ratings.
 - The app does not download or host videos. The web sites it can link to are independent from this project: check that you may use them in your country.
 
 ## Development
 
-`npm test` runs the tests, `npm run check` checks the types. Code, comments and the [design document](PROGETTO.md) are in Italian.
+`npm test` runs the tests, `npm run check` checks the types. Code, comments and the design documents ([1.0](PROGETTO.md), [2.0](PROGETTO-2.0.md)) are in Italian.
 
 | Folder | Content |
 |---|---|

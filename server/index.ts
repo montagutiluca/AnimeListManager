@@ -12,6 +12,7 @@ import { creaApp } from './app.ts'
 import { completaAbbinamenti, scansionaTutto } from './archivio.ts'
 import { discoDiretto, leggiAltre, RADICI_PC } from './disco.ts'
 import { creaPonte } from './ponte.ts'
+import { creaElenco } from './elenco.ts'
 import { conUscite, creaUscite, daAvvisare } from './uscite.ts'
 import { leggiLista } from './lista.ts'
 import { creaRiproduzione } from './riproduzione.ts'
@@ -41,6 +42,8 @@ const ponte = process.platform !== 'win32' || process.env.ALM_NAS === 'si' ? cre
 const altre = leggiAltre(process.env.ALM_ALTRI)
 const disco = ponte?.disco(archivio, altre) ?? discoDiretto({ locale: process.env.ALM_LOCALE ?? RADICI_PC.locale, archivio }, undefined, async (s) => riproduzione.registra(s), undefined, altre)
 const archiviazione = creaArchiviazione(db, disco)
+// Ci scrive VideoOptimizer, che conosce audio, video e lingue dei file.
+const elenco = creaElenco(db, disco, join(dati, 'videooptimizer.csv'), () => scansionaTutto(db, disco))
 
 const ORA = 3_600_000
 const titoli = () => cercaTitoli(db, cercaPerId).catch((e) => console.error('Ricerca dei titoli italiani non riuscita:', e.message))
@@ -68,6 +71,7 @@ async function avvisa() {
 async function manutenzione() {
   await copiaGiornaliera(db, join(dati, 'backup')).catch((e) => console.error('Backup non riuscito:', e.message))
   await scansionaTutto(db, disco)
+  await elenco.controlla(true)
   await aggiornaSchede(db, cercaPerId, 6 * ORA).catch((e) => console.error('Aggiornamento schede non riuscito:', e.message))
   await serie()
   await titoli()
@@ -75,7 +79,7 @@ async function manutenzione() {
   await altri.aggiorna()
 }
 
-await creaApp(db, { dist: join(radice, 'dist'), hostAmmessi, disco, ponte, testi, altri, uscite, riproduzione, archiviazione, sincro, accesso, proxy: process.env.ALM_PROXY || undefined, hostHttps: process.env.ALM_HOST_HTTPS || undefined,
+await creaApp(db, { dist: join(radice, 'dist'), hostAmmessi, disco, ponte, testi, altri, uscite, riproduzione, archiviazione, sincro, elenco, accesso, proxy: process.env.ALM_PROXY || undefined, hostHttps: process.env.ALM_HOST_HTTPS || undefined, ospiti: process.env.ALM_OSPITI === 'si',
   dopoAggiunta: (id) => {
     void serie()
     return Promise.all([titoli(), testi.uno(id).catch((e) => console.error('Testi italiani non scaricati:', e.message))])
@@ -87,6 +91,7 @@ setInterval(manutenzione, 6 * ORA)
 void uscite.aggiorna().then(avvisa)
 setInterval(() => uscite.aggiorna().then(avvisa), ORA / 4)
 setInterval(avvisa, 60_000)
+setInterval(() => elenco.controlla(), 60_000)
 setInterval(() => archiviazione.lavora(), 30_000)
 void sincro.controlla()
 setInterval(() => sincro.controlla(), 60_000)

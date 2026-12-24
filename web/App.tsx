@@ -1,6 +1,7 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import { STATI, chiama, TIPI, altro, infoAnime, nomeEpisodi, nomeLuogo, nomeStato, nomeTipo, orologio, sigla, unico, tempo, type Amico, type Automatico, type Spostato, type Stato, type Tipo, type Visione } from './api.ts'
-import { Aggiungi, Amici, Scheda } from './Pannelli.tsx'
+import { LINGUE, STATI, chiama, TIPI, altro, infoAnime, nomeEpisodi, nomeLingua, normalizza, nomeLuogo, nomeStato, nomeTipo, orologio, sigla, sigleLingue, unico, tempo, type Amico, type Automatico, type Spostato, type Stato, type Tipo, type Visione } from './api.ts'
+import { Aggiungi, Scheda } from './Pannelli.tsx'
+import { Amici } from './Amici.tsx'
 import { AbbinaAltri, AggiungiAltro, Selezione } from './Altri.tsx'
 import { Archivio } from './Archivio.tsx'
 import { Stagioni } from './Stagioni.tsx'
@@ -10,6 +11,7 @@ import { Confronta } from './Confronta.tsx'
 import { Novita, Nuovo, daVedere, restano } from './Novita.tsx'
 import { Statistiche } from './Statistiche.tsx'
 import { Lettore, type Aperto } from './Lettore.tsx'
+import { Tema } from './Tema.tsx'
 import { ChiediSchermo } from './ChiediSchermo.tsx'
 import { leggiSchermo, scegliSchermo, useSchermo } from './schermo.ts'
 import { Icona, Romaji } from './Icone.tsx'
@@ -19,7 +21,7 @@ type Ordine = keyof typeof ORDINI
 const VISTE = { lista: 'Vista lista', griglia: 'Vista griglia', compatta: 'Vista griglia compatta' }
 type Vista = keyof typeof VISTE
 type Sezione = 'anime' | 'altri'
-type Filtri = { sezione: Sezione; tipo: Tipo | ''; cartella: string; stato: Stato | 'tutti'; q: string; con: string; genere: string; dove: string; ordine: Ordine; vista: Vista }
+type Filtri = { sezione: Sezione; tipo: Tipo | ''; cartella: string; stato: Stato | 'tutti'; q: string; con: string; genere: string; dove: string; lingua: string; ordine: Ordine; vista: Vista }
 type Pannello = { tipo: 'scheda'; id: number } | { tipo: 'aggiungi' | 'amici' | 'confronta' | 'file' | 'stagioni' | 'impostazioni' | 'novita' | 'statistiche' | 'anilist' } | null
 type Azione = { nome: string; fn: () => void }
 /** `resta`: non sparisce da solo, aspetta una risposta. */
@@ -39,7 +41,6 @@ function aggiornaPagina(nuova: string | null) {
   location.reload()
 }
 
-const normalizza = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 
 /** Le due sezioni ricordano ciascuna il proprio stato e il proprio ordine. */
 const chiave = (k: string, s: Sezione) => (s === 'altri' && k !== 'vista' ? `${k}-altri` : k)
@@ -58,7 +59,7 @@ function leggiFiltri(): Filtri {
     stato: uno('stato', [...STATI.map((s) => s.id), 'tutti'] as const, sezione === 'altri' ? 'tutti' : 'in_corso'),
     ordine: uno('ordine', Object.keys(ORDINI) as Ordine[], sezione === 'altri' ? 'titolo' : 'recenti'),
     vista: uno('vista', Object.keys(VISTE) as Vista[], 'lista'),
-    q: p.get('q') ?? '', con: p.get('con') ?? '', genere: p.get('genere') ?? '', dove: p.get('dove') ?? '',
+    q: p.get('q') ?? '', con: p.get('con') ?? '', genere: p.get('genere') ?? '', dove: p.get('dove') ?? '', lingua: p.get('lingua') ?? '',
   }
 }
 function leggiPannello(): Pannello {
@@ -94,7 +95,7 @@ export function App() {
   // Valori fissati quando si cambia vista: dopo un +1 la riga resta sotto il puntatore.
   const [fermi, setFermi] = useState(new Map<number, { vista: number; restano: number; nuovo: number }>())
   const ricerca = useRef<HTMLInputElement>(null)
-  const { stato, con, genere, dove, ordine, vista, tipo, cartella } = filtri
+  const { stato, con, genere, dove, lingua, ordine, vista, tipo, cartella } = filtri
   const inAltri = conAltri && filtri.sezione === 'altri'
   const visioni = useMemo(() => tutte?.filter((v) => altro(v.anime) === inAltri) ?? null, [tutte, inAltri])
   const q = useDeferredValue(filtri.q)
@@ -185,9 +186,10 @@ export function App() {
       (!cercato || [v.anime.titolo, v.anime.originale, v.anime.romaji, v.anime.inglese].some((t) => t && normalizza(t).includes(cercato))) &&
       (!con || (con === 'solo' ? !v.amici.length : v.amici.includes(Number(con)))) &&
       (!genere || v.anime.generi.includes(genere)) &&
+      (!lingua || (lingua === 'nessuna' ? !v.lingue.length : lingua === 'trovata' ? !v.lingue.length && Boolean(v.tracce) : lingua === 'diversa' ? v.lingue.length > 0 && Boolean(v.tracce) : v.lingue.some((l) => l === lingua))) &&
       (!cartella || (v.cartelle ?? []).includes(cartella)) &&
-      (!dove || (dove === 'nessuno' ? !v.luoghi.length : dove === 'mancano' ? Boolean(v.mancano) : dove === 'web' ? v.link.length > 0 : v.luoghi.some((l) => l === dove))))
-  }, [visioni, q, con, genere, dove, cartella])
+      (!dove || (dove === 'nessuno' ? !v.luoghi.length : dove === 'mancano' ? Boolean(v.mancano) : dove === 'browser' ? Boolean(v.problemi) : dove === 'web' ? v.link.length > 0 : v.luoghi.some((l) => l === dove))))
+  }, [visioni, q, con, genere, dove, lingua, cartella])
   const delTipo = useMemo(() => (tipo && inAltri ? filtrate.filter((v) => v.anime.tipo === tipo) : filtrate), [filtrate, tipo, inAltri])
 
   const mostrate = useMemo(() => {
@@ -315,9 +317,9 @@ export function App() {
   })
 
   const nuovi = tutte?.filter((v) => v.nuovo).length ?? 0
-  const attivi = Boolean(filtri.q || con || genere || dove || cartella || (inAltri && tipo))
-  const scelti = [con, genere, dove, cartella].filter(Boolean).length
-  const azzera = () => filtra({ q: '', con: '', genere: '', dove: '', cartella: '', tipo: '' })
+  const attivi = Boolean(filtri.q || con || genere || dove || lingua || cartella || (inAltri && tipo))
+  const scelti = [con, genere, dove, lingua, cartella].filter(Boolean).length
+  const azzera = () => filtra({ q: '', con: '', genere: '', dove: '', lingua: '', cartella: '', tipo: '' })
   const trovati = (n: number) => (inAltri ? n === 1 ? '1 titolo trovato' : `${n} titoli trovati` : n === 1 ? '1 anime trovato' : `${n} anime trovati`)
 
   // Con una finestra aperta la pagina sotto non si può toccare: in Novità e nella scheda il messaggio, con Annulla, sta dentro la finestra.
@@ -417,6 +419,16 @@ export function App() {
               {!inAltri && <option value="web">Con link web</option>}
               <option value="nessuno">Senza file</option>
               <option value="mancano">Con episodi mancanti</option>
+              <option value="browser">Da convertire per il browser</option>
+            </select>
+          </label>
+          <label><span>Lingua</span>
+            <select data-attivo={Boolean(lingua)} value={lingua} onChange={(e) => filtra({ lingua: e.target.value })}>
+              <option value="">Tutte</option>
+              {LINGUE.map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}
+              <option value="nessuna">Non indicata</option>
+              <option value="trovata">Non indicata, ma nei file c'è</option>
+              <option value="diversa">Diversa dai file</option>
             </select>
           </label>
           <label><span>Ordina per</span>
@@ -494,8 +506,9 @@ export function App() {
                 <span className="etichette">
                   {inAltri && !tipo && <i>{nomeTipo(v.anime.tipo)}</i>}
                   {v.rewatch ? <i><Icona nome="ripeti" />Rewatch</i> : null}
-                  {v.lingua === 'ita' && <i>ITA</i>}
+                  {sigleLingue(v.lingue) && <i title={v.lingue.map(nomeLingua).join(', ')}>{sigleLingue(v.lingue)}</i>}
                   {v.luoghi.map((l) => <i key={l}>{nomeLuogo[l]}{v.mancano?.luogo === l && <Mancano m={v.mancano} />}</i>)}
+                  {v.problemi && (dove === 'browser' || v.problemi.chiusi + v.problemi.muti > 0) && <i className="converti" title={testoProblemi(v)}>{v.problemi.chiusi ? 'Non nel browser' : v.problemi.muti ? 'Muto nel browser' : 'Da verificare'}<span className="nascosto">: {testoProblemi(v)}</span></i>}
                   {v.amici.map((a) => <i key={a} className="amico">{nomi.get(a)}</i>)}
                 </span>
                 <span className="voto">{v.voto && <><Icona nome="stella" piena /><span className="nascosto">Voto</span> {v.voto}</>}</span>
@@ -539,24 +552,11 @@ export function App() {
         setDomanda(null)
         void guarda(domanda.v, domanda.file, domanda.episodio)
       }} />}
-      {lettore && inVisione && <Lettore v={inVisione} aperto={lettore} chiudi={chiudiLettore} visto={() => void carica()} passaAVlc={() => { if (Number.isInteger(lettore.episodio)) sulWeb(inVisione, lettore.episodio) }}
+      {lettore && inVisione && <Lettore anime={inVisione.anime} aperto={lettore} conta={lettore.episodio === inVisione.episodio + 1 && inVisione.stato !== 'completato'}
+        collega={() => chiama('POST', `/file/${lettore.file}/collegamento?anime=${inVisione.anime_id}`)} preferenze={`/anime/${inVisione.anime_id}/preferenze`} salvataggio={`/visioni/${inVisione.id}/video`} chiudi={chiudiLettore} visto={() => void carica()} passaAVlc={() => { if (Number.isInteger(lettore.episodio)) sulWeb(inVisione, lettore.episodio) }}
         avanti={inVisione.episodio === lettore.fino && inVisione.prossimo?.nas ? () => apriLettore(inVisione, inVisione.prossimo!.nas!, lettore.fino + 1) : null} messaggio={messaggio} />}
     </>
   )
-}
-
-const TEMI = ['automatico', 'chiaro', 'scuro'] as const
-
-function Tema() {
-  const [tema, setTema] = useState(() => TEMI.find((t) => t === localStorage.getItem('tema')) ?? 'automatico')
-  const prossimo = TEMI[(TEMI.indexOf(tema) + 1) % TEMI.length]
-  const cambia = () => {
-    document.documentElement.dataset.tema = prossimo
-    localStorage.setItem('tema', prossimo)
-    setTema(prossimo)
-  }
-  const testo = `Tema ${tema}. Passa a ${prossimo}`
-  return <button className="tema" onClick={cambia} title={testo} aria-label={testo}><Icona nome={tema} /></button>
 }
 
 function sottotitolo({ anime, vista_il, episodio, ripresa }: Visione) {
@@ -599,15 +599,22 @@ function Mancano({ m }: { m: NonNullable<Visione['mancano']> }) {
 }
 const testoMancano = (m: NonNullable<Visione['mancano']>) => (m.quanti === 1 ? `Manca l'episodio ${m.episodi}` : `Mancano ${m.quanti} episodi: ${m.episodi}`)
 
+function testoProblemi({ anime, problemi }: Visione): string {
+  const n = problemi!
+  if (unico(anime)) return n.chiusi ? 'nel browser non si apre' : n.muti ? 'nel browser è senza audio' : 'su alcuni dispositivi può non aprirsi'
+  const quanti = (x: number, uno: string, piu: string) => x > 0 && `${x === 1 ? '1 episodio' : `${x} episodi`} ${x === 1 ? uno : piu}`
+  return [quanti(n.chiusi, 'non si apre', 'non si aprono'), quanti(n.muti, 'è senza audio', 'sono senza audio'), quanti(n.forse, 'dipende dal dispositivo', 'dipendono dal dispositivo')].filter(Boolean).join(', ')
+}
+
 /** Vista compatta: i dati stanno sulla copertina, il resto si legge nel suggerimento e nella scheda. */
 function Copertina({ v, conStato, conConto, nomi, apri, scelto }: { scelto?: boolean; v: Visione; conStato: boolean; conConto: boolean; nomi: Map<number, string>; apri: () => void }) {
   const { titolo, copertina, episodi, usciti } = v.anime
   const mancanti = restano(v)
   const totale = episodi ?? usciti
   const con = v.amici.map((a) => nomi.get(a)).join(', ')
-  const dettagli = [titolo, v.anime.romaji !== titolo && v.anime.romaji, sottotitolo(v), v.nuovo && `Nuovo episodio ${v.nuovo.episodio}`, mancanti > 0 && daVedere(mancanti), v.luoghi.length > 0 && v.luoghi.map((l) => nomeLuogo[l]).join(' e '), v.mancano && testoMancano(v.mancano), con && `Con ${con}`].filter(Boolean).join('\n')
+  const dettagli = [titolo, v.anime.romaji !== titolo && v.anime.romaji, sottotitolo(v), v.nuovo && `Nuovo episodio ${v.nuovo.episodio}`, mancanti > 0 && daVedere(mancanti), v.luoghi.length > 0 && v.luoghi.map((l) => nomeLuogo[l]).join(' e '), v.mancano && testoMancano(v.mancano), v.problemi && `Browser: ${testoProblemi(v)}`, con && `Con ${con}`].filter(Boolean).join('\n')
   const letto = [titolo, v.nuovo && `nuovo episodio ${v.nuovo.episodio}`, nomeStato(v.stato), !unico(v.anime) && (v.anime.stagioni ? v.episodio > 0 && `visto fino a ${sigla(v.anime, v.episodio)}` : `episodio ${v.episodio}${episodi ? ` di ${episodi}` : ''}`), v.voto && `voto ${v.voto}`,
-    v.rewatch && 'rewatch', v.lingua === 'ita' && 'doppiato in italiano', v.mancano && testoMancano(v.mancano), con && `con ${con}`].filter(Boolean).join(', ')
+    v.rewatch && 'rewatch', v.lingue.map(nomeLingua).join(' e '), v.mancano && testoMancano(v.mancano), v.problemi && `browser: ${testoProblemi(v)}`, con && `con ${con}`].filter(Boolean).join(', ')
   return (
     <button className="apri" onClick={apri} title={dettagli} aria-label={letto} aria-pressed={scelto}>
       <span className="copertina">
@@ -617,7 +624,7 @@ function Copertina({ v, conStato, conConto, nomi, apri, scelto }: { scelto?: boo
         <span className="segni">
           {v.voto && <i><Icona nome="stella" piena />{v.voto}</i>}
           {v.rewatch ? <i><Icona nome="ripeti" /></i> : null}
-          {v.lingua === 'ita' && <i>ITA</i>}
+          {sigleLingue(v.lingue) && <i title={v.lingue.map(nomeLingua).join(', ')}>{sigleLingue(v.lingue)}</i>}
           {v.mancano && <i><b className="manca">!</b></i>}
           {con && <i><Icona nome="amici" />{v.amici.length}</i>}
         </span>

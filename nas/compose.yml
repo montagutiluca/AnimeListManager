@@ -18,6 +18,8 @@ services:
       ALM_HOST_AMMESSI: 192.168.1.10
       ALM_HOST_HTTPS: esempio.ddns.net
       ALM_PROXY: 172.29.77.2
+      # Facoltativo: accesso con nome e password per gli amici invitati.
+      # ALM_OSPITI: "si"
       ALM_DATI: /dati
       ALM_ARCHIVIO: /cartoni
       # Facoltativo: cartelle di film e telefilm, per la sezione Altri video. Vanno anche tra i volumi.

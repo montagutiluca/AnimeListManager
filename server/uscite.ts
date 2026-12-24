@@ -166,9 +166,9 @@ export type Uscite = ReturnType<typeof creaUscite>
 
 interface Riga { anime_id: number; episodio: number; dub: number; uscito_il: number; sito: string; pagina: string }
 
-/** Aggiunge a ogni visione l'ultimo episodio uscito da poco e non ancora visto, nella lingua in cui la si guarda. */
+/** Aggiunge a ogni visione l'ultimo episodio uscito da poco e non ancora visto, nelle lingue in cui la si guarda: con sottotitolato e doppiato insieme vale il primo che esce. */
 export function conUscite<V extends {
-  anime_id: number; stato: string; episodio: number; lingua: string | null
+  anime_id: number; stato: string; episodio: number; lingue: string[]
   anime: { episodi: number | null; usciti: number | null; stato_uscita: string | null }
 }>(db: DB, visioni: V[], ora = Date.now()): (V & { nuovo: Nuovo | null })[] {
   const siti = new Map(leggiSiti(db).map((s) => [s.id as string, s]))
@@ -181,21 +181,24 @@ export function conUscite<V extends {
     ORDER BY u.episodio DESC, u.uscito_il`).all() as unknown as Riga[]) righe.set(r.anime_id, [...(righe.get(r.anime_id) ?? []), r])
 
   return visioni.map((v) => {
-    const dub = v.lingua === 'ita'
+    const ita = v.lingue.includes('ita')
+    const versioni = ita && v.lingue.length === 1 ? [true] : ita ? [false, true] : [false]
     // Una numerazione oltre il totale appartiene a un'altra stagione unita sul sito.
-    const mie = (righe.get(v.anime_id) ?? []).filter((r) => Boolean(r.dub) === dub && (v.anime.episodi === null || r.episodio <= v.anime.episodi))
-    const [ultima] = mie
+    const valide = (righe.get(v.anime_id) ?? []).filter((r) => versioni.includes(Boolean(r.dub)) && (v.anime.episodi === null || r.episodio <= v.anime.episodi))
+    const sub = valide.find((r) => !r.dub)
     // Il calendario di AniList può essere in ritardo rispetto al sito.
-    const usciti = !dub && ultima ? Math.max(v.anime.usciti ?? 0, ultima.episodio) : v.anime.usciti
+    const usciti = sub ? Math.max(v.anime.usciti ?? 0, sub.episodio) : v.anime.usciti
     const anime = { ...v.anime, usciti }
     // Un vecchio episodio ricaricato di una serie finita non è una novità; il doppiaggio invece arriva anche dopo anni.
-    const vecchio = !dub && v.anime.stato_uscita === 'FINISHED' && ultima?.episodio !== v.anime.episodi
-    if (!ultima || vecchio || v.stato !== 'in_corso' || ultima.episodio <= v.episodio || ora - ultima.uscito_il > FRESCO) return { ...v, anime, nuovo: null }
+    const vecchio = v.anime.stato_uscita === 'FINISHED' && sub?.episodio !== v.anime.episodi
+    const [ultima] = vecchio ? valide.filter((r) => r.dub) : valide
+    const dub = Boolean(ultima?.dub)
+    if (!ultima || v.stato !== 'in_corso' || ultima.episodio <= v.episodio || ora - ultima.uscito_il > FRESCO) return { ...v, anime, nuovo: null }
     return {
       ...v, anime,
       nuovo: {
         episodio: ultima.episodio, dub, uscito_il: ultima.uscito_il,
-        siti: mie.filter((r) => r.episodio === ultima.episodio).sort((a, b) => ordine.indexOf(a.sito) - ordine.indexOf(b.sito))
+        siti: valide.filter((r) => r.episodio === ultima.episodio && r.dub === ultima.dub).sort((a, b) => ordine.indexOf(a.sito) - ordine.indexOf(b.sito))
           .map((r) => ({ nome: siti.get(r.sito)!.nome, url: siti.get(r.sito)!.base + r.pagina })),
       },
     }

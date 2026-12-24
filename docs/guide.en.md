@@ -19,6 +19,8 @@ The interface is in Italian. This guide gives the Italian label in **bold**, fol
 13. [Backups and common problems](#13-backups-and-common-problems)
 14. [Labels](#14-labels)
 15. [Films, TV series and other videos](#15-films-tv-series-and-other-videos)
+16. [Access for friends](#16-access-for-friends)
+17. [What a guest sees](#17-what-a-guest-sees)
 
 The screenshots show a demo list: ratings, friends and progress are made up.
 
@@ -56,7 +58,7 @@ If you have a NAS that can run containers, you can go straight to [section 11](#
 
 ![Settings](screenshots/impostazioni.webp)
 
-**Add your friends** with **Amici**: names are enough. Then, in the details of each anime, say who you watch it with.
+**Add your friends** with **Amici**: names are enough. Then, in the details of each anime, say who you watch it with. If you like, a friend can have [their own access](#16-access-for-friends).
 
 ## 3. The list
 
@@ -83,7 +85,7 @@ Press an anime to open them.
 
 - **Dove guardarlo** (where to watch): next episode, list of files, links to web pages.
 - **Episodi**: titles and plots; press a title to read the plot. The next episode is at the top.
-- **La tua visione** (your progress): state, episode, rating, language, friends and notes.
+- **La tua visione** (your progress): state, episode, rating, languages, friends and notes. You can set several languages, including **Altra lingua sottotitolata** (another language with subtitles).
 - **Inizia un rewatch**: new progress that leaves the completed one untouched.
 - **Segui anche con altri** (also watch with others): a second progress for the same series, for example with a friend.
 - **Correggi titolo, sinossi o episodi** (fix title, synopsis or episodes): what you write by hand wins over automatic updates.
@@ -124,7 +126,17 @@ In the list, a red **!** next to **NAS** or **Locale** (this PC) means the serie
 
 ![Player in the browser](screenshots/lettore.webp)
 
-In the player, use space (pause), the arrows (10 seconds back or forward) and F (full screen). The browser plays MP4 and MKV with H.264, HEVC or AV1 video and AAC audio, if the device supports them. For other formats (AVI, AC3 audio) the app offers VLC.
+The sliders button opens the player menu:
+
+- **Audio**: the language, if the file has more than one. The video resumes from the same point.
+- **Sottotitoli** (subtitles): the ones inside the file, in three sizes. The **CC** button turns them on and off. If you listen in Italian and the file has a signs-only track, it appears by itself.
+- **Velocità** (speed): 1×, 1.25×, 1.5× or 2×.
+
+Audio, subtitles and speed are remembered for each series. On the keyboard: space (pause), arrows (10 seconds back or forward), F (full screen), C (subtitles), M (mute).
+
+The browser plays MP4 and MKV with H.264, HEVC or AV1 video and AAC audio, if the device supports them. Other formats (AVI, AC3 audio) and subtitles made of images need VLC.
+
+**Converting files.** [VideoOptimizer](https://github.com/Holycleric/VideoOptimizer) prepares videos for both the TV and the browser. If you set `cartella_app` in its `config.json` to the app's `dati` folder, it also delivers the list of files to fix and of their languages: the list then shows **Non nel browser** (not in the browser) or **Muto nel browser** (silent in the browser), and the details warn you when the languages you set do not match the files.
 
 **From a web site**: if you open the next episode from a saved link, when you come back the app asks whether you have seen it.
 
@@ -233,7 +245,10 @@ Every day the app copies the list to `dati/backup` and keeps the last 14 copies.
 |---|---|
 | Error 502 right after restarting the NAS | The app is still starting: try again in a minute |
 | "Il PC di casa è spento, oppure l'aiutante è chiuso" (the PC is off or the helper is closed) | Turn the PC on, or run `npm run aiutante` |
-| Video plays without sound | The browser cannot read that audio format: use VLC |
+| Video plays without sound | The browser cannot read that audio format: use VLC, or convert the file |
+| A language or subtitle is greyed out in the player | The browser cannot read that track: use VLC, or convert the file |
+| A guest forgot the password | **Amici → Nuovo invito** (new invitation): their list is kept |
+| "Troppi tentativi" (too many attempts) | Wait for the time shown. From home you can get in even while someone is trying from outside |
 | VLC not found | Write its path in `.env` with `ALM_VLC` |
 | Forgotten password | Start the container once with `ALM_AZZERA_PASSWORD: "si"`, then remove the line |
 | A series shows the wrong episodes | In the details, **Correggi titolo, sinossi o episodi**: give the TMDB page and the first episode |
@@ -258,6 +273,11 @@ Every day the app copies the list to `dati/backup` and keeps the last 14 copies.
 | Voto, Note | Rating, Notes |
 | Salva, Annulla, Chiudi | Save, Undo or Cancel, Close |
 | Elimina dalla lista | Delete from the list |
+| Ospite, Amministratore | Guest, Administrator |
+| Attiva accesso, Nuovo invito, Blocca | Give access, New invitation, Block |
+| Vedi come ospite | View as a guest |
+| Solo cartelli | Signs only |
+| Piccoli, Medi, Grandi | Small, Medium, Large |
 
 ## 15. Films, TV series and other videos
 
@@ -296,3 +316,50 @@ New titles start as **Da guardare** (to watch). To mark the ones you have alread
 **On the phone** the section is the same; the small ticked square starts the selection.
 
 <img src="screenshots/telefono-altri.webp" alt="Other videos on a phone" width="250">
+
+## 16. Access for friends
+
+A friend can enter the app with a name and password, watch the videos on your NAS from the browser and keep their own list. The app must run on the NAS, with [access from outside](#access-from-outside).
+
+**Turning it on.** Add `ALM_OSPITI: "si"` to the container configuration and recreate the application. Without this line no guest can enter.
+
+**Inviting.**
+
+1. Open the app from its https address and press **Amici** (friends).
+2. Next to the name press **Attiva accesso** (give access): a link appears.
+3. Copy it and send it privately. It lasts 7 days and works once: whoever opens it chooses their own password, which you never see.
+
+![Friends and access](screenshots/amici.webp)
+
+- **Blocca** (block) signs them out of every device; their list is kept.
+- **Nuovo invito** (new invitation) also helps when they forget the password.
+- **Elimina** (delete) removes the friend with their list, ratings and notes.
+
+**What they see.** Only titles in your list that have files on the NAS. Never your notes, your ratings, file names or home videos. In the same window you can turn off whole types, choose how many guests can watch at once and try it with **Vedi come ospite** (view as a guest). You can hide a single title from its details.
+
+**Together.** If you choose a friend under **Con chi lo guardi** (who you watch it with), the episodes you mark also count for them. For those titles you see which episode they are on and their rating; the rest of their list and their notes do not appear in the app.
+
+> Videos go out through your connection: quality depends on your upload speed. Share only what you have the right to share.
+
+## 17. What a guest sees
+
+On the entry page they choose **Ospite** (guest) and enter their name and password.
+
+![Entry page](screenshots/accesso.webp)
+
+- **Home**: resume where you left off, titles to watch together, latest arrivals.
+- **Catalogo** (catalogue): everything they can watch. **Da guardare** adds a title to their list.
+- **La mia lista** (my list): their own states, ratings and notes.
+- **Insieme** (together): shared titles and where each of you is. If they missed an episode marked together, they press **Non l'ho visto** (I haven't seen it).
+- **Profilo** (the initial at the top): change the password or sign out.
+
+![Home page of a guest](screenshots/ospite-home.webp)
+
+![Details of a title for a guest](screenshots/ospite-scheda.webp)
+
+The player is the same, without VLC. One video at a time: opening one on the phone stops the one on the computer. Near the end the episode is marked as seen.
+
+<p>
+<img src="screenshots/telefono-ospite.webp" alt="Guest home page on a phone" width="250">
+<img src="screenshots/telefono-lettore.webp" alt="Player on a phone, with its menu open" width="250">
+</p>

@@ -1,7 +1,7 @@
 import { useDeferredValue, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import {
   STATI, TIPI, chiama, dopo, infoAnime, nomeEpisodi, nomeLuogo, sigla, tempo, data,
-  type DatiScheda, type Luogo, type Stato, type Tipo, type Visione,
+  type Anime, type DatiScheda, type Luogo, type Stato, type Tipo, type Visione,
 } from './api.ts'
 import { Finestra, useAzione } from './Pannelli.tsx'
 import { useSchermo } from './schermo.ts'
@@ -402,7 +402,7 @@ export function Stagioni({ v, scheda, guarda }: { v: Visione; scheda: DatiScheda
 const SOLO_VLC = /\.(avi|wmv|mpg|mpeg|flv|divx)$/i
 
 /** Stagione ed episodio al posto di un numero unico: "2x05" invece di 27. */
-export function Punto({ v, occupato, vai }: { v: Visione; occupato: boolean; vai: (episodio: number) => void }) {
+export function Punto({ v, occupato, vai }: { v: { episodio: number; anime: Pick<Anime, 'stagioni'> }; occupato: boolean; vai: (episodio: number) => void }) {
   const stagioni = v.anime.stagioni ?? []
   const s = stagioni.find((x) => v.episodio >= x.primo && v.episodio < x.primo + x.episodi)
   return (

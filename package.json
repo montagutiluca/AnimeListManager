@@ -1,6 +1,6 @@
 {
   "name": "anime-list-manager",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "description": "Lista di anime personale: avanzamento, file sul NAS, nuovi episodi, AniList",
   "license": "MIT",
@@ -11,6 +11,7 @@
     "dev": "vite",
     "check": "tsc --noEmit",
     "nas": "node nas/pubblica.mjs",
+    "backup": "node nas/backup.mjs",
     "aiutante": "node aiutante/aiutante.ts",
     "test": "node --test test/*.test.ts"
   },

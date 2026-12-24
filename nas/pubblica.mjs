@@ -2,10 +2,12 @@
  * Copia l'app sul NAS. Uso, dalla cartella del progetto:
  *   npm run nas            aggiorna solo il programma
  *   npm run nas -- --dati  copia anche la lista del PC, sostituendo quella sul NAS (contenitore fermo)
+ * Prima di toccare il NAS copia i suoi dati in backup/<data e ora> (vedi backup.mjs); se non riesce, non pubblica.
  * Dopo il passaggio fa fede la lista sul NAS: --dati serve solo per ripristinarla da questo PC.
  * Cartella condivisa e dominio si scrivono in .env (vedi .env.example).
  */
 import '../server/ambiente.ts'
+import { backupDalNas } from './backup.mjs'
 import { backup, DatabaseSync } from 'node:sqlite'
 import { execSync, spawnSync } from 'node:child_process'
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
@@ -30,6 +32,8 @@ try {
   writeFileSync(join(app, 'caddy', 'Caddyfile'), readFileSync(join(radice, 'nas', 'Caddyfile'), 'utf8').replaceAll('esempio.ddns.net', process.env.ALM_DOMINIO ?? 'esempio.ddns.net'))
   esegui('npm ci --omit=dev --ignore-scripts --no-audit --no-fund', app)
   for (const c of ['dati', 'certificati']) mkdirSync(join(meta, c), { recursive: true })
+  // Solo ora che il programma è pronto: la copia dei dati è la più recente possibile.
+  if (existsSync(join(meta, 'dati', 'anime.db'))) await backupDalNas()
   // Robocopy rende la cartella identica; i dati stanno in un'altra cartella. Sotto 8 è riuscito.
   const copia = (da, a, ...altro) => {
     const r = spawnSync('robocopy', [da, a, '/MIR', '/MT:8', '/R:2', '/W:2', '/NFL', '/NDL', '/NJH', '/NP', ...altro], { stdio: 'inherit' })

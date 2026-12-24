@@ -1,14 +1,20 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { chiama, orologio, sigla, tratto, unico, type Visione } from './api.ts'
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import { chiama, orologio, sigla, tratto, unico, type Dati } from './api.ts'
+import { Comandi, MISURE, Sottotitoli, type Misura, type Scelte } from './Comandi.tsx'
 import { Icona } from './Icone.tsx'
 import { ANDROID, TELEFONO } from './schermo.ts'
+import { accendi, attuale, conAudio, conSottotitoli, daRicordare, vociAudio, vociSottotitoli, type Preferenze, type Tracce } from './tracce.ts'
 
 export interface Aperto { visione: number; file: number; episodio: number; fino: number; inizio: number }
+/** `inizio` e `conta`: li dice il server a chi non li sa prima di aprire. */
+export interface Collegamento { url: string; nome?: string; inizio?: number; conta?: boolean; impossibile?: boolean; tracce?: Tracce; preferenze?: Preferenze }
 
 /** Formati che nessun browser apre. */
 const SOLO_VLC = /\.(avi|wmv|ogm|ts)$/i
 const VISTO = 0.9
 const OGNI = 10_000
+/** Senza movimento i comandi spariscono. */
+const SPARISCONO = 3000
 
 /** Indirizzo con cui Chrome su Android passa il video a VLC; se VLC manca, apre il Play Store. */
 function perVlc(url: string, titolo: string, secondi: number): string {
@@ -28,36 +34,61 @@ function scaricaLista(url: string, titolo: string, secondi: number) {
   setTimeout(() => URL.revokeObjectURL(a.href), 10_000)
 }
 
-export function Lettore({ v, aperto, chiudi, visto, passaAVlc, avanti, messaggio }: {
-  v: Visione; aperto: Aperto; chiudi: () => void
-  /** L'episodio è stato appena segnato visto. */
-  visto: () => void
-  passaAVlc: () => void
+export function Lettore({ anime, aperto, collega, salvataggio, preferenze, conta, chiudi, chiuso, visto, passaAVlc, avanti, nota, messaggio }: {
+  anime: Dati; aperto: Omit<Aperto, 'visione'>; chiudi: () => void
+  /** Chiede l'indirizzo del video. */
+  collega: () => Promise<Collegamento>
+  /** Dove si manda la posizione. */
+  salvataggio: string
+  /** Dove si ricordano audio, sottotitoli e velocità della serie. */
+  preferenze: string
+  /** È il prossimo episodio: solo quello cambia l'avanzamento. */
+  conta: boolean
+  /** Il video non serve più. */
+  chiuso?: (url: string) => void
+  /** Posizione salvata; `segnato` se l'episodio risulta visto. */
+  visto: (segnato: boolean) => void
+  /** null: si guarda solo nel browser. */
+  passaAVlc: (() => void) | null
   /** Apre l'episodio dopo, se è sul NAS. */
   avanti: (() => void) | null
+  nota?: string
   messaggio: ReactNode
 }) {
   const finestra = useRef<HTMLDialogElement>(null)
   const video = useRef<HTMLVideoElement>(null)
-  const [sorgente, setSorgente] = useState<{ nome: string; url: string } | null>(null)
+  const [sorgente, setSorgente] = useState<Collegamento | null>(null)
   const [problema, setProblema] = useState('')
   const [impossibile, setImpossibile] = useState(false)
   const [finito, setFinito] = useState(false)
   const [punto, setPunto] = useState(aperto.inizio)
-  const quale = unico(v.anime) ? '' : !v.anime.stagioni ? `${aperto.fino > aperto.episodio ? 'Episodi' : 'Episodio'} ${tratto(aperto.episodio, aperto.fino)}`
-    : !Number.isInteger(aperto.episodio) ? 'Speciale' : aperto.fino > aperto.episodio ? `Episodi ${sigla(v.anime, aperto.episodio)}-${sigla(v.anime, aperto.fino)}` : `Episodio ${sigla(v.anime, aperto.episodio)}`
-  const titolo = quale ? `${v.anime.titolo}, ${quale.toLowerCase()}` : v.anime.titolo
+  const schermo = useRef<HTMLDivElement>(null)
+  const [scelte, setScelte] = useState<Preferenze>({})
+  const [misura, setMisura] = useState<Misura>(() => MISURE.find((m) => m === localStorage.getItem('sottotitoli')) ?? 'medi')
+  const [menu, setMenu] = useState(false)
+  const [vivo, setVivo] = useState(true)
+  const [fermo, setFermo] = useState(true)
+  const [attesa, setAttesa] = useState(false)
+  // Dove lo schermo intero vero non c'è (iPhone) il video riempie comunque la finestra.
+  const [intero, setIntero] = useState(false)
+  const quale = unico(anime) ? '' : !anime.stagioni ? `${aperto.fino > aperto.episodio ? 'Episodi' : 'Episodio'} ${tratto(aperto.episodio, aperto.fino)}`
+    : !Number.isInteger(aperto.episodio) ? 'Speciale' : aperto.fino > aperto.episodio ? `Episodi ${sigla(anime, aperto.episodio)}-${sigla(anime, aperto.fino)}` : `Episodio ${sigla(anime, aperto.episodio)}`
+  const titolo = quale ? `${anime.titolo}, ${quale.toLowerCase()}` : anime.titolo
   // Si aggiornano a ogni istante: non servono al disegno.
-  const s = useRef({ mandato: 0, secondi: -1, segnato: false, conta: false, prima: 0, guardati: 0, riaperto: false })
+  const s = useRef({ mandato: 0, secondi: -1, segnato: false, conta: false, prima: 0, guardati: 0, riaperto: false, da: aperto.inizio, fermo: false, volume: 1, muto: false })
 
-  const collega = () => chiama<{ nome: string; url: string }>('POST', `/file/${aperto.file}/collegamento`)
   useEffect(() => { finestra.current?.showModal() }, [])
   useEffect(() => {
-    // Conta solo il prossimo episodio: riguardarne uno vecchio non cambia l'avanzamento.
-    s.current = { mandato: 0, secondi: -1, segnato: false, conta: aperto.episodio === v.episodio + 1 && v.stato !== 'completato', prima: aperto.inizio, guardati: 0, riaperto: false }
+    s.current = { mandato: 0, secondi: -1, segnato: false, conta, prima: aperto.inizio, guardati: 0, riaperto: false, da: aperto.inizio, fermo: false, volume: s.current.volume, muto: s.current.muto }
     let vale = true
-    setSorgente(null); setProblema(''); setImpossibile(false); setFinito(false); setPunto(aperto.inizio)
-    collega().then((d) => { if (vale) { setSorgente(d); setImpossibile(SOLO_VLC.test(d.nome)) } }, (e) => { if (vale) setProblema((e as Error).message) })
+    setSorgente(null); setProblema(''); setImpossibile(false); setFinito(false); setPunto(aperto.inizio); setMenu(false); setAttesa(false)
+    collega().then((d) => {
+      if (!vale) return chiuso?.(d.url)
+      if (d.inizio !== undefined) { setPunto(d.inizio); s.current.prima = s.current.da = d.inizio }
+      if (d.conta !== undefined) s.current.conta = d.conta
+      setScelte(d.preferenze ?? {})
+      setSorgente(d); setImpossibile(d.impossibile || SOLO_VLC.test(d.nome ?? ''))
+    }, (e) => { if (vale) setProblema((e as Error).message) })
     return () => { vale = false }
   }, [aperto.file, aperto.episodio])
 
@@ -73,15 +104,17 @@ export function Lettore({ v, aperto, chiudi, visto, passaAVlc, avanti, messaggio
     const corpo = { episodio: aperto.episodio, secondi: Math.min(e.currentTime, e.duration), durata: e.duration }
     if (esce) {
       // La pagina può sparire subito: keepalive fa arrivare comunque l'ultima posizione.
-      void fetch(`/api/visioni/${v.id}/video`, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) }).then(visto, () => {})
+      void fetch(`/api${salvataggio}`, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) }).then(async (r) => visto(r.ok && (await r.json() as { visto: boolean }).visto)).catch(() => {})
       return
     }
-    chiama<{ visto: boolean }>('POST', `/visioni/${v.id}/video`, corpo).then((r) => { if (r.visto) visto() }, () => { x.secondi = -1; if (oltre) x.segnato = false })
+    chiama<{ visto: boolean }>('POST', salvataggio, corpo).then((r) => { if (r.visto) visto(true) }, () => { x.secondi = -1; if (oltre) x.segnato = false })
   }
   const ultimo = useRef(manda)
   ultimo.current = manda
   // Con Indietro la finestra sparisce senza chiudersi: qui il video c'è ancora e la posizione si salva.
-  useLayoutEffect(() => () => ultimo.current(true), [])
+  const url = useRef('')
+  url.current = sorgente?.url ?? ''
+  useLayoutEffect(() => () => { ultimo.current(true); if (url.current) chiuso?.(url.current) }, [])
   useEffect(() => {
     const esce = () => { if (document.hidden) ultimo.current(true) }
     const via = () => ultimo.current(true)
@@ -90,8 +123,77 @@ export function Lettore({ v, aperto, chiudi, visto, passaAVlc, avanti, messaggio
     return () => { document.removeEventListener('visibilitychange', esce); removeEventListener('pagehide', via) }
   }, [])
 
+  const { audio, sottotitoli } = attuale(sorgente?.tracce, scelte)
+  const velocita = scelte.velocita ?? 1
+  // La prima traccia è quella che il browser suona da sé; per le altre il server gliene lascia vedere una sola.
+  const indirizzo = sorgente && sorgente.url + (audio && audio.indice > 0 ? `?audio=${audio.indice}` : '')
+  const ricorda = (p: Preferenze) => {
+    const e = video.current
+    // Cambiare audio ricarica il video: si riparte dallo stesso punto, in pausa se lo era.
+    if (e && e.readyState > 0 && attuale(sorgente?.tracce, p).audio?.indice !== audio?.indice) { s.current.da = e.currentTime; s.current.fermo = e.paused; ultimo.current() }
+    setScelte(p)
+    void chiama('PUT', preferenze, daRicordare(p, scelte)).catch(() => {})
+  }
+  const testi = vociSottotitoli(sorgente?.tracce)
+  const daAccendere = accendi(sorgente?.tracce)
+  const spenti = useRef<string | null>(null)
+  const comandi: Scelte = {
+    audio: vociAudio(sorgente?.tracce), audioOra: audio, sottotitoli: testi, sottotitoliOra: sottotitoli, velocita, misura,
+    scegliAudio: (v) => ricorda(conAudio(scelte, v)),
+    scegliSottotitoli: (v) => ricorda(conSottotitoli(sorgente?.tracce, scelte, v)),
+    scegliVelocita: (v) => ricorda({ ...scelte, velocita: v }),
+    scegliMisura: (m) => { setMisura(m); localStorage.setItem('sottotitoli', m) },
+    alterna: daAccendere === null ? null : () => {
+      if (sottotitoli) spenti.current = sottotitoli.valore
+      comandi.scegliSottotitoli(sottotitoli ? 'no' : testi.find((v) => v.valore === spenti.current && !v.no)?.valore ?? daAccendere)
+    },
+  }
+  // `load` riporta la velocità a quella predefinita: vanno impostate tutte e due.
+  useEffect(() => { const e = video.current; if (e) e.playbackRate = e.defaultPlaybackRate = velocita }, [velocita, indirizzo, impossibile])
+
+  // ---------- Schermo ----------
+  const sveglia = useRef(0)
+  const muovi = () => {
+    setVivo(true)
+    clearTimeout(sveglia.current)
+    sveglia.current = window.setTimeout(() => {
+      // Con la tastiera su un comando non glielo si toglie da sotto.
+      if (!schermo.current?.querySelector('.comandi :focus-visible')) setVivo(false)
+    }, SPARISCONO)
+  }
+  useEffect(() => { muovi(); return () => clearTimeout(sveglia.current) }, [fermo, menu, sorgente])
+  const schermoIntero = () => {
+    const e = schermo.current
+    if (!e) return
+    if (document.fullscreenElement) return void document.exitFullscreen().catch(() => {})
+    if (!e.requestFullscreen) return setIntero((x) => !x)
+    void e.requestFullscreen().then(() => {
+      // Sul telefono si gira da solo in orizzontale; dove non si può resta com'è.
+      const o = screen.orientation as ScreenOrientation & { lock?: (x: string) => Promise<void> }
+      if (TELEFONO) void o?.lock?.('landscape').catch(() => {})
+    }).catch(() => {})
+  }
+  useEffect(() => {
+    const f = () => setIntero(document.fullscreenElement !== null)
+    document.addEventListener('fullscreenchange', f)
+    return () => document.removeEventListener('fullscreenchange', f)
+  }, [])
+  // I messaggi stanno fuori dal video: a schermo intero non si vedrebbero.
+  useEffect(() => { if (problema || impossibile) { setIntero(false); if (document.fullscreenElement) void document.exitFullscreen().catch(() => {}) } }, [problema, impossibile])
+  const salta = (secondi: number) => { const e = video.current; if (e) e.currentTime = Math.max(0, Math.min(e.duration || 0, e.currentTime + secondi)); muovi() }
+  const pausa = () => { const e = video.current; if (e) e.paused ? void e.play().catch(() => {}) : e.pause() }
+  const tocco = (t: MouseEvent) => {
+    if (menu) return setMenu(false)
+    // Con il dito il primo tocco mostra i comandi, senza fermare il video.
+    const tipo = (t.nativeEvent as PointerEvent).pointerType
+    if (tipo ? tipo === 'touch' : TELEFONO) return vivo && !fermo ? setVivo(false) : muovi()
+    pausa()
+  }
+
   const scorre = () => {
     const e = video.current!, x = s.current
+    // Mentre si ricarica per cambiare audio il tempo torna per un attimo a zero.
+    if (e.readyState === 0) return
     const passo = e.currentTime - x.prima
     x.prima = e.currentTime
     x.guardati = passo >= 0 && passo < 3 ? x.guardati + passo : 0
@@ -100,44 +202,50 @@ export function Lettore({ v, aperto, chiudi, visto, passaAVlc, avanti, messaggio
     if (x.guardati > 4 && !problema) {
       // Chrome non segnala un audio che non sa leggere: il video va avanti muto.
       const c = e as HTMLVideoElement & { webkitAudioDecodedByteCount?: number }
-      if (c.webkitAudioDecodedByteCount === 0) setProblema('Questo video è senza audio, oppure il browser non sa leggerlo. In quel caso aprilo in VLC.')
-      else if (!e.videoWidth) setProblema('Il browser legge l\'audio ma non le immagini di questo video. Aprilo in VLC.')
+      if (c.webkitAudioDecodedByteCount === 0) setProblema(`Questo video è senza audio, oppure il browser non sa leggerlo.${passaAVlc ? ' In quel caso aprilo in VLC.' : ' Prova con Chrome o Edge.'}`)
+      else if (!e.videoWidth) setProblema(`Il browser legge l'audio ma non le immagini di questo video.${passaAVlc ? ' Aprilo in VLC.' : ' Prova con Chrome o Edge.'}`)
     }
   }
   const guasto = async () => {
     const e = video.current
     const codice = e?.error?.code
+    // Il browser dà lo stesso errore se il file non arriva o se non lo sa leggere: lo si chiede al server.
+    const r = sorgente && await fetch(sorgente.url, { headers: { Range: 'bytes=0-0' } }).catch(() => null)
+    const { errore } = r && !r.ok ? await r.json().catch(() => ({})) as { errore?: string } : {}
+    // 409: aperto da un'altra parte, o troppi video insieme. Richiederlo lo toglierebbe all'altro dispositivo.
+    if (r?.status === 409) return setProblema(errore ?? 'Il video è aperto da un\'altra parte.')
     // Il collegamento dura alcune ore e un riavvio del NAS lo annulla: prima di arrendersi se ne chiede uno nuovo.
     if (!s.current.riaperto) {
       s.current.riaperto = true
       const da = e?.currentTime || punto
-      return void collega().then((d) => { setPunto(da); s.current.prima = da; setSorgente(d) }, (x) => setProblema((x as Error).message))
+      return void collega().then((d) => { setPunto(da); s.current.prima = s.current.da = da; setSorgente(d) }, (x) => setProblema((x as Error).message))
     }
-    // Il browser dà lo stesso errore se il file non arriva o se non lo sa leggere: lo si chiede al server.
-    const r = sorgente && await fetch(sorgente.url, { headers: { Range: 'bytes=0-0' } }).catch(() => null)
-    if (!r?.ok) {
-      const { errore } = r ? await r.json().catch(() => ({})) as { errore?: string } : {}
-      return setProblema(errore ?? (r ? `Il NAS non ha inviato il video (errore ${r.status}).` : 'Il NAS non risponde: controlla la connessione e riprova.'))
-    }
+    if (!r?.ok) return setProblema(errore ?? (r ? `Il NAS non ha inviato il video (errore ${r.status}).` : 'Il NAS non risponde: controlla la connessione e riprova.'))
     // 2 = connessione caduta a metà: il formato va bene.
     if (codice === 2) return setProblema('La connessione si è interrotta. Chiudi e riapri: si riparte da qui.')
     setImpossibile(true)
   }
   const pronto = () => {
     const e = video.current!
-    if (punto > 0 && punto < e.duration - 5) { e.currentTime = punto; s.current.prima = punto }
-    if ('mediaSession' in navigator) navigator.mediaSession.metadata = new MediaMetadata({ title: quale || v.anime.titolo, artist: v.anime.titolo, artwork: v.anime.copertina ? [{ src: v.anime.copertina }] : [] })
-    e.focus()
-    void e.play().catch(() => {})
+    const { da, fermo, volume, muto } = s.current
+    if (da > 0 && da < e.duration - 5) { e.currentTime = da; s.current.prima = da }
+    e.volume = volume
+    e.muted = muto
+    if ('mediaSession' in navigator) navigator.mediaSession.metadata = new MediaMetadata({ title: quale || anime.titolo, artist: anime.titolo, artwork: anime.copertina ? [{ src: anime.copertina }] : [] })
+    if (!schermo.current?.contains(document.activeElement)) schermo.current?.focus({ preventScroll: true })
+    if (!fermo) void e.play().catch(() => {})
   }
   const tasti = (t: KeyboardEvent) => {
     const e = video.current
     if (!e || t.ctrlKey || t.altKey || t.metaKey) return
-    // Sui pulsanti e sul video lo spazio ha già il suo comando nel browser: ripeterlo lo annullerebbe.
-    const suo = (t.target as HTMLElement).closest('button, a, video')
-    if (t.key === 'ArrowLeft' || t.key === 'ArrowRight') e.currentTime = Math.max(0, Math.min(e.duration || 0, e.currentTime + (t.key === 'ArrowLeft' ? -10 : 10)))
-    else if (t.key === ' ' && !suo) e.paused ? void e.play().catch(() => {}) : e.pause()
-    else if (t.key.toLowerCase() === 'f') void (document.fullscreenElement ? document.exitFullscreen() : e.requestFullscreen()).catch(() => {})
+    const chi = t.target as HTMLElement
+    muovi()
+    // Nel menu e sul volume le frecce hanno già il loro compito, sui pulsanti lo ha lo spazio.
+    if ((t.key === 'ArrowLeft' || t.key === 'ArrowRight') && !chi.closest('.menu-video, .volume')) salta(t.key === 'ArrowLeft' ? -10 : 10)
+    else if (t.key === ' ' && !chi.closest('button, a, .menu-video')) pausa()
+    else if (t.key.toLowerCase() === 'f') schermoIntero()
+    else if (t.key.toLowerCase() === 'm') e.muted = !e.muted
+    else if (t.key.toLowerCase() === 'c' && comandi.alterna) comandi.alterna()
     else return
     t.preventDefault()
   }
@@ -149,31 +257,41 @@ export function Lettore({ v, aperto, chiudi, visto, passaAVlc, avanti, messaggio
     document.addEventListener('keydown', f)
     return () => document.removeEventListener('keydown', f)
   }, [])
-  const inVlc = sorgente && (!TELEFONO
+  const inVlc = sorgente && passaAVlc && (!TELEFONO
     ? <button className={impossibile ? 'primario' : ''} onClick={() => { video.current?.pause(); scaricaLista(sorgente.url, titolo, punto); passaAVlc() }}><Icona nome="play" />Scarica per VLC</button>
     : <a className={`pulsante ${impossibile ? 'primario' : ''}`} href={perVlc(sorgente.url, titolo, punto)} onClick={() => { video.current?.pause(); passaAVlc() }}><Icona nome="play" />Apri in VLC</a>
   )
 
   return (
-    <dialog ref={finestra} className="lettore" aria-label={titolo} onClose={chiudi}>
+    <dialog ref={finestra} className="lettore" aria-label={titolo} onClose={chiudi} onCancel={(e) => { if (menu) { e.preventDefault(); setMenu(false); schermo.current?.focus() } }}>
       <div className="testata">
-        <h2>{v.anime.titolo}{quale && <small>{quale}{v.anime.episodi && !v.anime.stagioni ? ` di ${v.anime.episodi}` : ''}</small>}</h2>
+        <h2>{anime.titolo}{quale && <small>{quale}{anime.episodi && !anime.stagioni ? ` di ${anime.episodi}` : ''}</small>}</h2>
         <button onClick={() => finestra.current?.close()}><Icona nome="chiudi" />Chiudi</button>
       </div>
-      {!sorgente && !problema && <p role="status">Preparo il video…</p>}
-      {sorgente && !impossibile && (
-        <video ref={video} key={sorgente.url} src={sorgente.url} controls playsInline preload="metadata" onLoadedMetadata={pronto} onTimeUpdate={scorre} onError={guasto}
-          onPause={() => manda()} onPlay={() => setFinito(false)} onEnded={() => { manda(); setFinito(true) }} />
+      {!impossibile && (sorgente || !problema) && (
+        // Resta lo stesso da un episodio all'altro: così lo schermo intero non si chiude.
+        <div ref={schermo} tabIndex={-1} className={`schermo${intero ? ' intero' : ''}${vivo || fermo || menu ? '' : ' nascosti'}`} onPointerMove={(e) => { if (e.pointerType !== 'touch') muovi() }}
+          onClick={(e) => { if (e.detail > 0 && !(e.target as HTMLElement).closest('.menu-video, input')) schermo.current?.focus({ preventScroll: true }) }}>
+          {sorgente && <video ref={video} key={sorgente.url} src={indirizzo!} playsInline preload="metadata" onLoadedMetadata={pronto} onTimeUpdate={scorre} onError={guasto} onClick={tocco} onDoubleClick={() => { if (!TELEFONO) schermoIntero() }}
+            onPause={() => { setFermo(true); manda() }} onPlay={() => { setFermo(false); setFinito(false) }} onEnded={() => { manda(); setFinito(true) }}
+            onWaiting={() => setAttesa(true)} onPlaying={() => setAttesa(false)} onCanPlay={() => setAttesa(false)} onVolumeChange={() => { s.current.volume = video.current!.volume; s.current.muto = video.current!.muted }} />}
+          {(!sorgente || attesa) && <p className="carico" role="status">{sorgente ? 'Carico…' : 'Preparo il video…'}</p>}
+          {sorgente && sottotitoli && <Sottotitoli video={video} url={sorgente.url} indice={sottotitoli.indice} misura={misura} />}
+          {intero && <p className="quale comandi">{titolo}</p>}
+          {sorgente && <Comandi key={sorgente.url} video={video} scelte={comandi} menu={menu} setMenu={setMenu} intero={intero} schermoIntero={schermoIntero} salta={salta} />}
+          {intero && finito && avanti && <button className="primario dopo" onClick={avanti}><Icona nome="play" piena />Episodio {sigla(anime, aperto.fino + 1)}</button>}
+        </div>
       )}
       {impossibile && (
-        <p role="status">Il browser non può aprire questo formato. In VLC si vede{punto > 0 ? ` e riparte da ${orologio(punto)}` : ''}{!TELEFONO && ': apri il file che si scarica'}. Quando torni qui ti chiedo se lo hai visto.</p>
+        <p role="status">Il browser non può aprire questo formato. {passaAVlc ? <>In VLC si vede{punto > 0 ? ` e riparte da ${orologio(punto)}` : ''}{!TELEFONO && ': apri il file che si scarica'}. Quando torni qui ti chiedo se lo hai visto.</> : 'Prova con Chrome o Edge.'}</p>
       )}
       {problema && <p role="alert" className="errore">{problema}</p>}
       <div className="azioni">
-        {avanti && (finito || s.current.segnato) && <button className="primario" onClick={avanti}><Icona nome="play" piena />Episodio {sigla(v.anime, aperto.fino + 1)}</button>}
+        {avanti && (finito || s.current.segnato) && <button className="primario" onClick={avanti}><Icona nome="play" piena />Episodio {sigla(anime, aperto.fino + 1)}</button>}
         {inVlc}
       </div>
-      {!impossibile && sorgente && <p className="tenue">{!TELEFONO && 'Tasti: spazio per la pausa, frecce per andare avanti o indietro di 10 secondi, F per lo schermo intero. '}VLC serve per scegliere altre tracce audio o i sottotitoli dentro il file{!TELEFONO && ': apri il file che si scarica, su un computer con VLC installato'}.</p>}
+      {!impossibile && sorgente && <p className="tenue">{!TELEFONO && 'Tasti: spazio per la pausa, frecce per andare avanti o indietro di 10 secondi, F per lo schermo intero, C per i sottotitoli, M per l\'audio. '}{passaAVlc && <>VLC serve solo per le lingue che il browser non sa leggere e per i sottotitoli fatti di immagini{!TELEFONO && ': apri il file che si scarica, su un computer con VLC installato'}.</>}</p>}
+      {nota && <p className="tenue">{nota}</p>}
       {messaggio}
     </dialog>
   )

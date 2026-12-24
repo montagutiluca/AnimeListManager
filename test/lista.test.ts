@@ -40,7 +40,7 @@ test('importazione: dati, lingua e rewatch precedenti', async () => {
   const { di } = await prepara()
   const [a] = di(1)
   assert.deepEqual([a.anime.titolo, a.anime.originale], ['Romaji 1', 'A & B'])
-  assert.deepEqual([a.lingua, a.episodio, a.voto], ['ita', 10, null])
+  assert.deepEqual([a.lingue, a.episodio, a.voto], [['ita'], 10, null])
   assert.equal(di(2)[0].rewatch_precedenti, 2)
   assert.equal(di(2)[0].anime.originale, '86')
 })
@@ -100,8 +100,8 @@ test('voto e note: si possono impostare e togliere', async () => {
   const url = `/api/visioni/${di(1)[0].id}`
   await chiama('PATCH', url, { voto: 8, note: 'Bello' })
   assert.deepEqual([di(1)[0].voto, di(1)[0].note], [8, 'Bello'])
-  assert.equal((await chiama('PATCH', url, { voto: null, lingua: null })).statusCode, 200)
-  assert.deepEqual([di(1)[0].voto, di(1)[0].lingua, di(1)[0].note], [null, null, 'Bello'])
+  assert.equal((await chiama('PATCH', url, { voto: null, lingue: [] })).statusCode, 200)
+  assert.deepEqual([di(1)[0].voto, di(1)[0].lingue, di(1)[0].note], [null, [], 'Bello'])
 })
 
 test('valori non validi e richieste da altri siti sono rifiutati', async () => {

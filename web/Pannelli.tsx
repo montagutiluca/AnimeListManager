@@ -10,7 +10,9 @@ import { Rinomina } from './Rinomina.tsx'
 import { Archivia, Spostamenti } from './Archivia.tsx'
 import { Uscita } from './Novita.tsx'
 import { TELEFONO, useSchermo } from './schermo.ts'
+import { LingueNeiFile, MenuLingue } from './Lingue.tsx'
 import { Icona, Romaji } from './Icone.tsx'
+import { VisibileOspiti } from './Visibilita.tsx'
 
 export function Finestra({ titolo, chiudi, laterale, larga, children }: {
   titolo: string; chiudi: () => void; laterale?: boolean; larga?: boolean; children: ReactNode
@@ -103,7 +105,7 @@ export function Scheda({ v, visioni, amici, chiudi, carica, apri, guarda, sulWeb
   }, [sposta, anime.id])
   // Uno spostamento può partire o tornare indietro anche fuori dalla scheda, per esempio dal messaggio con Annulla.
   const segue = scheda !== null && (scheda.archivia.auto || scheda.archivia.righe.length > 0)
-  useEffect(() => { if (segue) void ricarica().catch(() => {}) }, [visioni])
+  useEffect(() => { if (segue || scheda?.insieme) void ricarica().catch(() => {}) }, [visioni])
   useEffect(() => setEpisodio(String(v.episodio)), [v.episodio])
 
   const modifica = (m: Partial<Visione>) => esegui(() => chiama('PATCH', `/visioni/${v.id}`, m))
@@ -189,14 +191,9 @@ export function Scheda({ v, visioni, amici, chiudi, carica, apri, guarda, sulWeb
               {[10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((n) => <option key={n}>{n}</option>)}
             </select>
           </label>
-          <label>Lingua
-            <select value={v.lingua ?? ''} onChange={(e) => modifica({ lingua: (e.target.value || null) as Visione['lingua'] })}>
-              <option value="">Non indicata</option>
-              <option value="sub">Sottotitoli</option>
-              <option value="ita">Doppiato ITA</option>
-            </select>
-          </label>
+          <MenuLingue key={`l${v.id}`} scelte={v.lingue} salva={async (lingue) => Boolean(await modifica({ lingue }))} />
         </div>
+        {scheda && <LingueNeiFile v={v} tracce={scheda.tracce} occupato={occupato} aggiungi={(l) => void modifica({ lingue: [...v.lingue, ...l] })} />}
         {v.stato === 'completato' && <AnnoVisto v={v} occupato={occupato} salva={(anno) => esegui(() => chiama('PUT', '/statistiche/anno', { visioni: [v.id], anno }))} />}
         <fieldset>
           <legend>Con chi lo guardi</legend>
@@ -209,6 +206,7 @@ export function Scheda({ v, visioni, amici, chiudi, carica, apri, guarda, sulWeb
             </label>
           ))}
         </fieldset>
+        {scheda?.insieme && scheda.insieme.length > 0 && <AmiciInsieme anime={anime} amici={scheda.insieme} />}
         <label>Note
           <textarea rows={3} value={note} onChange={(e) => setNote(e.target.value)} onBlur={() => note !== v.note && modifica({ note })} />
         </label>
@@ -221,6 +219,8 @@ export function Scheda({ v, visioni, amici, chiudi, carica, apri, guarda, sulWeb
           <button disabled={occupato} onClick={() => nuovaVisione(false)}><Icona nome="amici" />Segui anche con altri</button>
         </div>
       </section>
+
+      {scheda?.ospiti && <VisibileOspiti id={anime.id} ospiti={scheda.ospiti} occupato={occupato} esegui={esegui} cambiato={(ospiti) => setScheda((d) => d && { ...d, ospiti })} />}
 
       {altre.length > 0 && (
         <section>
@@ -305,7 +305,22 @@ export function Scheda({ v, visioni, amici, chiudi, carica, apri, guarda, sulWeb
   )
 }
 
-function Sinossi({ testo, inglese }: { testo: string; inglese: boolean }) {
+/** A che punto sono gli amici: il loro avanzamento non cambia il tuo. */
+function AmiciInsieme({ anime, amici }: { anime: Visione['anime']; amici: NonNullable<DatiScheda['insieme']> }) {
+  const dove = (a: (typeof amici)[number]) => unico(anime) ? (a.stato === 'completato' ? "l'ha visto" : 'deve ancora vederlo')
+    : a.stato === 'completato' ? "l'ha finita" : a.episodio ? `è all'episodio ${sigla(anime, a.episodio)}` : 'non ha ancora iniziato'
+  return (
+    <div className="amici-insieme">
+      <ul>{amici.map((a) => (
+        <li key={a.amico}><span><strong>{a.nome}</strong> {dove(a)}{(a.stato === 'in_pausa' || a.stato === 'droppato') && `, ${nomeStato(a.stato).toLowerCase()}`}</span>
+          {a.voto !== null && <span className="voto"><Icona nome="stella" piena /><span className="nascosto">Voto </span>{a.voto}</span>}</li>
+      ))}</ul>
+      <small>Quando vai avanti, chi è indietro ti segue.</small>
+    </div>
+  )
+}
+
+export function Sinossi({ testo, inglese }: { testo: string; inglese: boolean }) {
   const [aperta, setAperta] = useState(false)
   const lunga = testo.length > 320
   return (
@@ -482,6 +497,7 @@ function Dove({ v, scheda, occupato, rinomina, guarda, sulWeb, apriCartella, sal
           </li>
         ))}
       </ul>
+      <Problemi v={v} righe={scheda.problemi ?? []} />
       {scheda.soloLettura && <p className="tenue">Questi file sono in sola lettura: l'app li apre, ma non li rinomina e non li sposta.</p>}
       {!altri && scheda.file.length > 0 && (
         <details>
@@ -535,6 +551,36 @@ function Dove({ v, scheda, occupato, rinomina, guarda, sulWeb, apriCartella, sal
   )
 }
 
+const ESITI = { chiuso: ['Non si apre', 'Non si aprono'], muto: ['Senza audio', 'Senza audio'], forse: ['Dipende dal dispositivo', 'Dipendono dal dispositivo'] } as const
+
+/** Le cartelle da passare a VideoOptimizer: la parte comune si scrive una volta sola. */
+function doveSono(cartelle: string[]): string {
+  const pezzi = cartelle.map((c) => (c === '.' ? ['Cartella principale'] : c.split(/[\\/]/)))
+  let comune = 0
+  while (pezzi.length > 1 && pezzi.every((p) => p.length > comune + 1 && p[comune] === pezzi[0][comune])) comune++
+  const resto = pezzi.map((p) => p.slice(comune).join(' › ')).join(', ')
+  return comune ? `${pezzi[0].slice(0, comune).join(' › ')}: ${resto}` : resto
+}
+
+/** File sul NAS da convertire: finché restano così, gli ospiti e il telefono non li vedono bene. */
+function Problemi({ v, righe }: { v: Visione; righe: NonNullable<DatiScheda['problemi']> }) {
+  if (!righe.length) return null
+  const tanti = righe.reduce((n, r) => n + r.quanti, 0) > 8
+  const elenco = (
+    <ul className="righe">{righe.map((r) => (
+      <li key={`${r.esito}${r.motivo}`}><span>{ESITI[r.esito][r.quanti > 1 ? 1 : 0]}{!unico(v.anime) && `: ${r.episodi.startsWith('stagion') ? '' : r.quanti === 1 ? 'episodio ' : 'episodi '}${r.episodi}`}
+        <small>{r.motivo}</small><small>{doveSono(r.cartelle)}</small></span></li>
+    ))}</ul>
+  )
+  return (
+    <div className="problemi">
+      <p><b className="manca" aria-hidden="true">!</b><strong>Da convertire per il browser</strong></p>
+      {tanti && righe.length > 2 ? <details><summary>Mostra gli episodi</summary>{elenco}</details> : elenco}
+      <p className="tenue">In VLC si {unico(v.anime) ? 'vede' : 'vedono'} comunque. Dopo la conversione rileggi le cartelle: l'avviso sparisce da solo.</p>
+    </div>
+  )
+}
+
 export function Aggiungi({ visioni, chiudi, carica, apri }: {
   visioni: Visione[]; chiudi: () => void; carica: () => Promise<void>; apri: (id: number) => void
 }) {
@@ -570,45 +616,6 @@ export function Aggiungi({ visioni, chiudi, carica, apri }: {
               <span>{t.title.english ?? t.title.romaji}<Romaji testo={t.title.romaji} titolo={t.title.english ?? t.title.romaji} /><small>{infoBreve(t.format, t.seasonYear, t.episodes)}</small></span>
               {mia ? <button onClick={() => apri(mia.id)}>Già in lista</button>
                 : <button disabled={occupato} onClick={() => esegui(() => chiama('POST', '/anime', { anilistId: t.id, stato }))}>Aggiungi</button>}
-            </li>
-          )
-        })}
-      </ul>
-    </Finestra>
-  )
-}
-
-export function Amici({ amici, visioni, chiudi, carica }: { amici: Amico[]; visioni: Visione[]; chiudi: () => void; carica: () => Promise<void> }) {
-  const [nome, setNome] = useState('')
-  const [daEliminare, setDaEliminare] = useState<number | null>(null)
-  const { errore, occupato, esegui } = useAzione(carica)
-  const aggiungi = async (e: FormEvent) => {
-    e.preventDefault()
-    if (nome.trim() && (await esegui(() => chiama('POST', '/amici', { nome })))) setNome('')
-  }
-  const rinomina = (a: Amico, nuovo: string) => {
-    if (nuovo.trim() && nuovo.trim() !== a.nome) void esegui(() => chiama('PATCH', `/amici/${a.id}`, { nome: nuovo }))
-  }
-  return (
-    <Finestra titolo="Amici" chiudi={chiudi}>
-      <form className="riga" onSubmit={aggiungi}>
-        <label>Nome
-          <input data-fuoco maxLength={60} value={nome} onChange={(e) => setNome(e.target.value)} />
-        </label>
-        <button className="primario" disabled={occupato}>Aggiungi</button>
-      </form>
-      {errore}
-      {amici.length === 0 && <p className="tenue">Aggiungi le persone con cui guardi anime e film, poi sceglile nella scheda di ogni serie.</p>}
-      <ul className="righe">
-        {amici.map((a) => {
-          const insieme = visioni.filter((v) => v.amici.includes(a.id)).length
-          return (
-            <li key={a.id}>
-              <input key={a.nome} defaultValue={a.nome} maxLength={60} aria-label={`Nome di ${a.nome}`} onBlur={(e) => rinomina(a, e.target.value)} />
-              <small>{insieme === 1 ? '1 titolo' : `${insieme} titoli`}</small>
-              {daEliminare === a.id
-                ? <button className="pericolo" onClick={() => esegui(() => chiama('DELETE', `/amici/${a.id}`))}>Conferma</button>
-                : <button onClick={() => setDaEliminare(a.id)}>Elimina</button>}
             </li>
           )
         })}

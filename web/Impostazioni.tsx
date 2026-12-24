@@ -1,11 +1,13 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { chiama } from './api.ts'
+import { chiama, tempo } from './api.ts'
 import { Finestra, useAzione } from './Pannelli.tsx'
 import { Icona } from './Icone.tsx'
 import { TELEFONO, scegliSchermo, useSchermo } from './schermo.ts'
 import type { StatoAccesso } from './Ingresso.tsx'
 
 interface StatoPc { serve: boolean; nome: string | null; collegato: boolean }
+
+interface Compatibilita { letto_il: number | null; chiusi: number; muti: number; forse: number; errore: string | null }
 
 interface Dati {
   tmdb: { presente: boolean; inCorso: boolean; fatti: number; totale: number; errore: string | null }
@@ -42,6 +44,8 @@ export function Impostazioni({ chiudi, carica, anilist }: { chiudi: () => void; 
       setNotaAccesso('Password cambiata. Gli altri dispositivi devono rientrare.')
     })
   }
+  const [web, setWeb] = useState<Compatibilita | null>(null)
+  useEffect(() => { chiama<Compatibilita>('GET', '/compatibilita').then(setWeb, () => {}) }, [])
   const inCorso = dati?.tmdb.inCorso
   useEffect(() => {
     if (!inCorso) return
@@ -90,6 +94,15 @@ export function Impostazioni({ chiudi, carica, anilist }: { chiudi: () => void; 
           </div>
         </>}
         <p className="tenue">Questo prodotto usa l'API di TMDB ma non è approvato né certificato da TMDB.</p>
+      </section>
+      <section>
+        <h3>Audio, video e lingue dei file</h3>
+        <p>VideoOptimizer sa quali file nel browser sono muti o non si aprono, e in che lingua sono le tracce. A ogni «Aggiorna scansione e report» consegna l'elenco all'app, che lo legge da sola entro un minuto.</p>
+        {web?.letto_il ? <>
+          <p role="status">{web.chiusi + web.muti + web.forse === 0 ? 'Nessun file da convertire' : [`${web.chiusi} file non si aprono`, `${web.muti} senza audio`, web.forse > 0 && `${web.forse} dipendono dal dispositivo`].filter(Boolean).join(', ')}.</p>
+          <p className="tenue">Elenco aggiornato {tempo(web.letto_il)}. Nella lista li trovi con il filtro Dove, «Da convertire per il browser».</p>
+        </> : web && !web.errore && <p className="tenue">Non è ancora arrivato nessun elenco: in VideoOptimizer va indicata la cartella dei dati dell'app.</p>}
+        {web?.errore && <p className="errore" role="alert">L'ultimo elenco non è stato letto: {web.errore}</p>}
       </section>
       <section>
         <h3>AniList</h3>

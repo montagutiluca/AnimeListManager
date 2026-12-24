@@ -2,8 +2,10 @@ import { ErroreDati } from './errori.ts'
 import { XMLParser, XMLValidator } from 'fast-xml-parser'
 import { transazione, type DB } from './db.ts'
 import { annota } from './statistiche.ts'
+import { dopoAnnulla, dopoModifica, dopoRitiro } from './insieme.ts'
 import { TITOLO } from './titoli.ts'
 import { salvaMedia, type CercaPerId } from './anilist.ts'
+import { leggiLingue, scriviLingue } from './lingue.ts'
 import { leggiStagioni } from './stagioniVideo.ts'
 
 export const STATI = ['in_corso', 'completato', 'in_pausa', 'droppato', 'da_guardare'] as const
@@ -74,7 +76,7 @@ export function leggiLista(db: DB) {
     amici.set(r.visione_id, [...(amici.get(r.visione_id) ?? []), r.amico_id])
   }
   return (db.prepare('SELECT * FROM visione ORDER BY id').all() as unknown as RigaVisione[])
-    .map((v) => ({ ...v, amici: amici.get(v.id) ?? [], anime: anime.get(v.anime_id)! }))
+    .map(({ lingua, ...v }) => ({ ...v, lingue: leggiLingue(lingua), amici: amici.get(v.id) ?? [], anime: anime.get(v.anime_id)! }))
 }
 
 export function leggiScheda(db: DB, animeId: number) {
@@ -94,6 +96,8 @@ function totaleEpisodi(db: DB, animeId: number): number | null {
   return (db.prepare('SELECT episodi FROM anime WHERE id = ?').get(animeId) as { episodi: number | null }).episodi
 }
 
+const amiciDi = (db: DB, visione: number) => (db.prepare('SELECT amico_id AS id FROM visione_amico WHERE visione_id = ?').all(visione) as { id: number }[]).map((r) => r.id)
+
 function impostaAmici(db: DB, visioneId: number, amici: number[]) {
   db.prepare('DELETE FROM visione_amico WHERE visione_id = ?').run(visioneId)
   const ins = db.prepare('INSERT OR IGNORE INTO visione_amico SELECT ?, id FROM amico WHERE id = ?')
@@ -105,35 +109,45 @@ export interface Modifica {
   episodio?: number
   voto?: number | null
   note?: string
-  lingua?: string | null
+  lingue?: string[]
   amici?: number[]
+}
+
+/** Che cosa cambia in una visione: vale per l'amministratore e per gli ospiti. */
+export function calcola(v: Posizione, m: Pick<Modifica, 'stato' | 'episodio'>, totale: number | null, ora = Date.now()): Posizione {
+  let episodio = m.episodio ?? v.episodio
+  if (m.episodio !== undefined && totale !== null && episodio > totale) {
+    throw new ErroreDati(`Questa serie ha ${totale} episodi`)
+  }
+  let stato = m.stato ?? v.stato
+  if (m.stato === undefined && episodio !== v.episodio) {
+    if (totale !== null && episodio === totale) stato = 'completato'
+    else if (episodio > v.episodio || v.stato === 'completato') stato = 'in_corso'
+  }
+  // Segnare "completato" a mano equivale ad aver visto tutti gli episodi.
+  if (m.stato === 'completato' && m.episodio === undefined && totale !== null) episodio = totale
+  const avanzato = episodio > v.episodio
+  return {
+    stato, episodio, vista_il: avanzato ? ora : v.vista_il,
+    iniziata_il: v.iniziata_il ?? (avanzato || (stato === 'in_corso' && v.stato === 'da_guardare') ? ora : null),
+    finita_il: stato !== 'completato' ? null : v.stato === 'completato' ? v.finita_il : ora,
+  }
 }
 
 export function modificaVisione(db: DB, id: number, m: Modifica) {
   transazione(db, () => {
     const v = trovaVisione(db, id)
-    const totale = totaleEpisodi(db, v.anime_id)
     const ora = Date.now()
-    let episodio = m.episodio ?? v.episodio
-    if (m.episodio !== undefined && totale !== null && episodio > totale) {
-      throw new ErroreDati(`Questa serie ha ${totale} episodi`)
-    }
-    let stato = m.stato ?? v.stato
-    if (m.stato === undefined && episodio !== v.episodio) {
-      if (totale !== null && episodio === totale) stato = 'completato'
-      else if (episodio > v.episodio || v.stato === 'completato') stato = 'in_corso'
-    }
-    // Segnare "completato" a mano equivale ad aver visto tutti gli episodi.
-    if (m.stato === 'completato' && m.episodio === undefined && totale !== null) episodio = totale
-    const avanzato = episodio > v.episodio
-    const iniziata = v.iniziata_il ?? (avanzato || (stato === 'in_corso' && v.stato === 'da_guardare') ? ora : null)
-    const finita = stato !== 'completato' ? null : v.stato === 'completato' ? v.finita_il : ora
+    const n = calcola(v, m, totaleEpisodi(db, v.anime_id), ora)
     db.prepare(`UPDATE visione SET stato=?, episodio=?, voto=?, note=?, lingua=?, iniziata_il=?, finita_il=?, vista_il=?
       WHERE id=?`).run(
-      stato, episodio, m.voto === undefined ? v.voto : m.voto, m.note ?? v.note,
-      m.lingua === undefined ? v.lingua : m.lingua, iniziata, finita, avanzato ? ora : v.vista_il, id)
-    annota(db, id, v.episodio, episodio, ora)
+      n.stato, n.episodio, m.voto === undefined ? v.voto : m.voto, m.note ?? v.note,
+      m.lingue ? scriviLingue(m.lingue) : v.lingua, n.iniziata_il, n.finita_il, n.vista_il, id)
+    annota(db, id, v.episodio, n.episodio, ora)
+    const amiciPrima = m.amici && amiciDi(db, id)
     if (m.amici) impostaAmici(db, id, m.amici)
+    dopoModifica(db, id, v, amiciPrima)
+    if (amiciPrima) dopoRitiro(db, id, amiciPrima.filter((a) => !m.amici!.includes(a)))
   })
 }
 
@@ -171,6 +185,7 @@ export function ripristina(db: DB, id: number, p: Posizione) {
       .run(p.stato, p.episodio, p.iniziata_il, p.finita_il, p.vista_il, id)
     // Annullare toglie gli episodi dal diario; non ne aggiunge.
     if (p.episodio < v.episodio) annota(db, id, v.episodio, p.episodio)
+    dopoAnnulla(db, id, p)
   })
 }
 
@@ -182,7 +197,10 @@ export function creaVisione(db: DB, animeId: number, o: { stato: Stato; rewatch?
     const { id } = db.prepare(`INSERT INTO visione (anime_id, stato, episodio, rewatch, iniziata_il, creata_il)
       VALUES (?,?,?,?,?,?) RETURNING id`)
       .get(animeId, o.stato, episodio, o.rewatch ? 1 : 0, o.stato === 'in_corso' ? ora : null, ora) as { id: number }
-    if (o.amici) impostaAmici(db, id, o.amici)
+    if (o.amici) {
+      impostaAmici(db, id, o.amici)
+      dopoModifica(db, id, { stato: o.stato, episodio, iniziata_il: null, finita_il: null, vista_il: null }, [])
+    }
     return id
   })
 }
@@ -190,8 +208,11 @@ export function creaVisione(db: DB, animeId: number, o: { stato: Stato; rewatch?
 export function eliminaVisione(db: DB, id: number) {
   transazione(db, () => {
     const v = trovaVisione(db, id)
+    dopoRitiro(db, id)
     db.prepare('DELETE FROM visione WHERE id = ?').run(id)
-    db.prepare('DELETE FROM anime WHERE id = ? AND NOT EXISTS (SELECT 1 FROM visione WHERE anime_id = ?)').run(v.anime_id, v.anime_id)
+    // La scheda resta se la segue un ospite: con lei sparirebbero anche i suoi voti e le sue note.
+    db.prepare(`DELETE FROM anime WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM visione WHERE anime_id = ?1)
+      AND NOT EXISTS (SELECT 1 FROM ospite_visione WHERE anime_id = ?1)`).run(v.anime_id)
   })
 }
 

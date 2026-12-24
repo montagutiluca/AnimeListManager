@@ -45,8 +45,20 @@ export interface Anime {
   prossimo_il: number | null
 }
 
+/** Quanto basta per scrivere nome, episodi e descrizione breve di un titolo. */
+export type Dati = Pick<Anime, 'titolo' | 'tipo' | 'formato' | 'episodi' | 'stagioni' | 'anno' | 'copertina'>
+
 export type Luogo = 'locale' | 'archivio'
 export const nomeLuogo: Record<Luogo, string> = { locale: 'Locale', archivio: 'NAS' }
+
+/** `sigla`: sulle copertine e nella lista. Il giapponese sottotitolato è il caso normale e da solo non si scrive. */
+export const LINGUE = [
+  { id: 'sub', nome: 'Giapponese sottotitolato', sigla: 'JAP' }, { id: 'cin', nome: 'Cinese sottotitolato', sigla: 'CIN' },
+  { id: 'altra', nome: 'Altra lingua sottotitolata', sigla: 'SUB' }, { id: 'ita', nome: 'Italiano', sigla: 'ITA' }, { id: 'eng', nome: 'Inglese', sigla: 'ENG' },
+] as const
+export type Lingua = (typeof LINGUE)[number]['id']
+export const nomeLingua = (id: Lingua) => LINGUE.find((l) => l.id === id)!.nome
+export const sigleLingue = (l: Lingua[]) => (l.length === 1 && l[0] === 'sub' ? '' : LINGUE.filter((x) => l.includes(x.id)).map((x) => x.sigla).join(' + '))
 
 export interface Visione {
   id: number
@@ -55,7 +67,9 @@ export interface Visione {
   episodio: number
   voto: number | null
   note: string
-  lingua: 'ita' | 'sub' | null
+  lingue: Lingua[]
+  /** Lingue trovate nei file e non indicate, e lingue indicate che nei file mancano. */
+  tracce?: { inPiu: Lingua[]; mancano: Lingua[] } | null
   rewatch: number
   rewatch_precedenti: number
   iniziata_il: number | null
@@ -70,6 +84,8 @@ export interface Visione {
   cartelle?: string[]
   /** Serie finita a cui mancano dei file. `luogo`: dove sta il grosso della serie. Assente finché il server non viene riavviato. */
   mancano?: { luogo: Luogo; quanti: number; episodi: string } | null
+  /** Episodi sul NAS che nel browser non si aprono, sono muti o dipendono dal dispositivo. Assente finché il server non viene riavviato. */
+  problemi?: { chiusi: number; muti: number; forse: number } | null
   /** File del prossimo episodio da vedere, se c'è. */
   /** `nas`: lo stesso episodio sul NAS, che si vede anche dal telefono e da fuori casa. */
   prossimo: { id: number; luogo: Luogo; nas: number | null; fino?: number } | null
@@ -119,6 +135,10 @@ export interface DatiScheda {
   versioni?: { id: number; luogo: Luogo; episodio: number; nome: string; dove: string }[]
   /** Immagini di dischi, che l'app non apre. */
   dischi?: { stagione: number; nome: string }[]
+  /** Che cosa convertire perché si veda nel browser, dal più grave. */
+  problemi?: { esito: 'chiuso' | 'muto' | 'forse'; motivo: string; episodi: string; quanti: number; cartelle: string[] }[]
+  /** Lingue trovate nei file. `senza`: episodi di cui si conosce la lingua, ma non è questa. */
+  tracce?: { totale: number; noti: number; lingue: { id: Lingua; episodi: string; quanti: number; senza: string; quantiSenza: number }[] }
   /** File in cartelle che l'app non modifica. */
   soloLettura?: boolean
   /** File collegati uno per uno, fuori dal loro gruppo. */
@@ -130,6 +150,10 @@ export interface DatiScheda {
   }[]
   archivia: { auto: boolean; righe: Spostamento[] }
   siti: { id: string; nome: string; cerca: string }[]
+  /** null a ospiti spenti. `motivo`: perché non lo vedono, anche se non è nascosto. */
+  ospiti?: { visibile: boolean; motivo: 'nas' | 'tipo' | 'amatoriale' | null } | null
+  /** A che punto sono gli amici con un accesso con cui lo guardi. null a ospiti spenti. */
+  insieme?: { amico: number; nome: string; stato: Stato; episodio: number; voto: number | null }[] | null
 }
 export interface FileTrovato {
   id: number; luogo: Luogo; nome: string; dove: string
@@ -169,26 +193,29 @@ export const nomeFormato = (f: string | null) => (f ? FORMATI[f] ?? f : null)
 export const infoBreve = (formato: string | null, anno: number | null, episodi: number | null) =>
   [nomeFormato(formato), anno, episodi && (episodi === 1 ? '1 episodio' : `${episodi} episodi`)].filter(Boolean).join(' · ')
 
-export const altro = (a: Anime) => (a.tipo ?? 'anime') !== 'anime'
+export const altro = (a: Dati) => (a.tipo ?? 'anime') !== 'anime'
 /** Film, spettacolo o video unico: non ha episodi da contare. */
-export const unico = (a: Anime) => altro(a) && a.formato !== 'TV'
+export const unico = (a: Dati) => altro(a) && a.formato !== 'TV'
 /** "2x05" per le serie con le stagioni, altrimenti il numero dell'episodio. */
-export function sigla(a: Anime, n: number): string {
+export function sigla(a: Dati, n: number): string {
   const s = Number.isInteger(n) ? a.stagioni?.find((x) => n >= x.primo && n < x.primo + x.episodi) : undefined
   return s ? `${s.numero}x${String(n - s.primo + 1).padStart(2, '0')}` : numeroEpisodio(n)
 }
 /** Da mettere dopo un verbo: "Guarda l'episodio 2x05", "Guarda il film". */
-export function nomeEpisodi(a: Anime, da: number, fino = da): string {
+export function nomeEpisodi(a: Dati, da: number, fino = da): string {
   if (unico(a)) return a.tipo === 'film' ? 'il film' : a.tipo === 'spettacolo' ? 'lo spettacolo' : a.tipo === 'documentario' ? 'il documentario' : 'il video'
   if (!a.stagioni) return gliEpisodi(da, fino)
   if (!Number.isInteger(da)) return 'lo speciale'
   return fino > da ? `gli episodi ${sigla(a, da)}-${sigla(a, fino)}` : `l'episodio ${sigla(a, da)}`
 }
-export function infoAnime(a: Anime): string {
+export function infoAnime(a: Dati): string {
   if (!altro(a)) return infoBreve(a.formato, a.anno, a.episodi)
   const s = a.stagioni?.length ?? 0
   return [nomeTipo(a.tipo), a.anno, s > 0 && (s === 1 ? '1 stagione' : `${s} stagioni`), !unico(a) && a.episodi && (a.episodi === 1 ? '1 episodio' : `${a.episodi} episodi`)].filter(Boolean).join(' · ')
 }
+
+/** Per cercare senza badare a maiuscole e accenti. */
+export const normalizza = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 
 const relativo = new Intl.RelativeTimeFormat('it', { numeric: 'auto' })
 export function tempo(ms: number): string {

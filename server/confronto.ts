@@ -2,6 +2,7 @@ import { transazione, type DB } from './db.ts'
 import { annota } from './statistiche.ts'
 import { importaVoci, leggiXml, type Stato } from './lista.ts'
 import type { CercaPerId } from './anilist.ts'
+import { dopoModifica } from './insieme.ts'
 import { TITOLO } from './titoli.ts'
 
 export const CAMPI = ['avanzamento', 'voto', 'note'] as const
@@ -90,6 +91,7 @@ export async function applica(
           .run(v.stato, v.episodio, iniziata, finita, v.episodio > m.episodio ? ora : m.vista_il, m.id)
         // Quando AnimeWorld è più avanti non dice da quando: si tolgono solo gli episodi in più.
         if (v.episodio < m.episodio) annota(db, m.id, m.episodio, v.episodio)
+        dopoModifica(db, m.id, { stato: m.stato, episodio: m.episodio, iniziata_il: null, finita_il: null, vista_il: null })
       }
       aggiornati.add(malId)
     }

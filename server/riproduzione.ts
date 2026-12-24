@@ -3,9 +3,9 @@ import { avanza, type Posizione, type Stato } from './lista.ts'
 import { SOGLIA, type Segnale } from './vlc.ts'
 
 /** Bastano pochi secondi: chi apre un episodio vuole vedere che è iniziato. */
-const MINIMO = 10
+export const MINIMO = 10
 /** Riprendendo si torna indietro di qualche secondo. */
-const MARGINE = 5
+export const MARGINE = 5
 const RECENTE = 12 * 3_600_000
 
 export interface Automatico { il: number; visione: number; episodio: number; prima: Posizione }

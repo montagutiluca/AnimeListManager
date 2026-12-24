@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
 import { creaAltri, elencoOpere, scegli, type Candidato } from '../server/altri.ts'
 import { salvaMedia, type Media } from '../server/anilist.ts'
 import { creaApp } from '../server/app.ts'
+import { ritrova } from '../server/archivio.ts'
 import { apriDb } from '../server/db.ts'
 import { discoDiretto, leggiAltre } from '../server/disco.ts'
 import { creaVisione } from '../server/lista.ts'
@@ -178,6 +179,42 @@ test('film: versioni nella stessa scheda, anime tra gli anime, personali mai cer
   assert.equal((await chiama('GET', '/statistiche?altri=true')).corpo.periodi[0].finiti, 1)
   await chiama('PUT', '/visioni/posizioni', { visioni: prima })
   assert.equal((await chiama('GET', '/lista')).corpo.visioni.find((v: any) => v.id === hook.id).stato, 'da_guardare')
+})
+
+test('film e telefilm convertiti: cambia solo l\'estensione, id e collegamento restano', async () => {
+  const tmdb = tmdbFinto({ 1: { title: 'Hook', release_date: '1991-01-01' } }, { 7: { name: 'Lost', quanti: [2] } })
+  const vecchi = ['Film/Azione/Hook 720p.avi', 'Film/Azione/Hook Full HD.wmv', 'Telefilm/Lost/Serie 01/Lost - 1x01 - Uno.avi', 'Telefilm/Lost/Serie 01/Lost - 1x02 - Due.avi']
+  const { db, altri, disco, chiama, radice, metti } = prepara(vecchi, tmdb)
+  await chiama('POST', '/altri/scansiona')
+  await altri.cerca()
+  const o = Object.fromEntries(elencoOpere(db).map((x) => [x.titolo, x]))
+  await chiama('POST', '/altri/conferma', { scelte: [
+    { chiave: o.Hook.chiave, come: 'tmdb', tmdb: { tipo: 'movie', id: 1 } }, { chiave: o.Lost.chiave, come: 'tmdb', tmdb: { tipo: 'tv', id: 7 } },
+  ] })
+  await altri.aggiorna()
+  const converti = (f: string, tipo: string) => renameSync(join(radice, f), join(radice, f.replace(/\.[^.]+$/, tipo)))
+  const file = () => (db.prepare(`SELECT f.id, f.percorso, COALESCE(s.anime_id, b.anime_id) AS anime FROM file f LEFT JOIN file_singolo s ON s.luogo = f.luogo AND s.percorso = f.percorso
+    LEFT JOIN abbinamento b ON b.gruppo = f.gruppo ORDER BY f.id`).all() as { id: number; percorso: string; anime: number | null }[]).map((f) => ({ ...f }))
+  const prima = file()
+  assert.ok(prima.length === 4 && prima.every((f) => f.anime))
+
+  // Senza rileggere le cartelle: si trova il file nuovo.
+  converti(vecchi[0], '.mkv')
+  const hook = prima.find((f) => f.percorso.includes('720p'))!
+  assert.match(await ritrova(db, disco, 'archivio', hook.percorso) ?? '', /^@Film.Azione.Hook 720p\.mkv$/)
+  assert.deepEqual(file().map((f) => [f.id, f.anime]), prima.map((f) => [f.id, f.anime]))
+
+  // Rileggendo: stessi id, stesse schede, niente da abbinare di nuovo.
+  for (const f of vecchi.slice(1)) converti(f, '.mkv')
+  await chiama('POST', '/altri/scansiona')
+  assert.deepEqual(file(), prima.map((f) => ({ ...f, percorso: f.percorso.replace(/\.(avi|wmv)$/, '.mkv') })))
+  assert.equal(elencoOpere(db).length, 0)
+  assert.equal((db.prepare('SELECT count(*) AS n FROM file_singolo').get() as { n: number }).n, 2)
+
+  // Con due candidati non si indovina.
+  rmSync(join(radice, 'Film/Azione/Hook 720p.mkv'))
+  for (const t of ['mp4', 'avi']) metti(`Film/Azione/Hook 720p.${t}`)
+  assert.equal(await ritrova(db, disco, 'archivio', file().find((f) => f.id === hook.id)!.percorso), null)
 })
 
 test('le cartelle aggiuntive sono in sola lettura', async () => {

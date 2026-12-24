@@ -16,6 +16,8 @@
 12. [Telefono](#12-telefono)
 13. [Copie di sicurezza e problemi comuni](#13-copie-di-sicurezza-e-problemi-comuni)
 14. [Film, telefilm e altri video](#14-film-telefilm-e-altri-video)
+15. [Accesso per gli amici](#15-accesso-per-gli-amici)
+16. [Che cosa vede un ospite](#16-che-cosa-vede-un-ospite)
 
 Gli screenshot mostrano una lista dimostrativa: voti, amici e avanzamento sono inventati.
 
@@ -53,7 +55,7 @@ Se hai un NAS che può eseguire contenitori, puoi passare direttamente alla [sez
 
 ![Impostazioni](screenshots/impostazioni.webp)
 
-**Aggiungi gli amici** con il pulsante Amici: bastano i nomi. Poi, nella scheda di ogni anime, indichi con chi lo guardi.
+**Aggiungi gli amici** con il pulsante Amici: bastano i nomi. Poi, nella scheda di ogni anime, indichi con chi lo guardi. Se vuoi, un amico può avere un [accesso suo](#15-accesso-per-gli-amici).
 
 ## 3. La lista
 
@@ -80,7 +82,7 @@ Premi su un anime per aprirla.
 
 - **Dove guardarlo**: prossimo episodio, elenco dei file, link alle pagine web.
 - **Episodi**: titoli e trame; premi su un titolo per leggere la trama. Quella del prossimo episodio è in cima.
-- **La tua visione**: stato, episodio, voto, lingua, amici e note.
+- **La tua visione**: stato, episodio, voto, lingua, amici e note. Le lingue possono essere più di una, compresa **Altra lingua sottotitolata**.
 - **Inizia un rewatch**: un nuovo avanzamento, che non tocca quello già completato.
 - **Segui anche con altri**: un secondo avanzamento della stessa serie, per esempio con un amico.
 - **Correggi titolo, sinossi o episodi**: ciò che scrivi a mano ha la precedenza sugli aggiornamenti automatici.
@@ -121,7 +123,17 @@ Nella lista, un **!** rosso accanto a **NAS** o **Locale** dice che la serie è 
 
 ![Lettore nel browser](screenshots/lettore.webp)
 
-Nel lettore valgono spazio (pausa), frecce (10 secondi avanti o indietro) e F (schermo intero). Il browser legge MP4 e MKV con video H.264, HEVC o AV1 e audio AAC, se il dispositivo li supporta. Per gli altri formati (AVI, audio AC3) l'app propone VLC.
+Il pulsante con i cursori apre il menu del lettore:
+
+- **Audio**: la lingua, se il file ne contiene più di una. Il video riparte dallo stesso punto.
+- **Sottotitoli**: quelli dentro il file, in tre dimensioni. Il pulsante **CC** li accende e li spegne. Se ascolti in italiano e il file ha i soli cartelli, compaiono da soli.
+- **Velocità**: 1×, 1,25×, 1,5× o 2×.
+
+Audio, sottotitoli e velocità restano memorizzati per ogni serie. Con la tastiera: spazio (pausa), frecce (10 secondi avanti o indietro), F (schermo intero), C (sottotitoli), M (togli l'audio).
+
+Il browser legge MP4 e MKV con video H.264, HEVC o AV1 e audio AAC, se il dispositivo li supporta. Per gli altri formati (AVI, audio AC3) e per i sottotitoli fatti di immagini serve VLC.
+
+**Convertire i file.** [VideoOptimizer](https://github.com/Holycleric/VideoOptimizer) prepara i video per la TV e per il browser. Se nel suo `config.json` indichi in `cartella_app` la cartella `dati` dell'app, le consegna anche l'elenco dei file da sistemare e delle lingue: nella lista compaiono **Non nel browser** o **Muto nel browser**, e la scheda ti avvisa se le lingue indicate non corrispondono ai file.
 
 **Da un sito**: se apri il prossimo episodio da un link salvato, quando torni l'app ti chiede se lo hai visto.
 
@@ -230,7 +242,10 @@ Ogni giorno l'app copia la lista in `dati/backup` e tiene le ultime 14 copie. Pe
 |---|---|
 | Errore 502 subito dopo un riavvio del NAS | L'app sta ancora partendo: riprova dopo un minuto |
 | "Il PC di casa è spento, oppure l'aiutante è chiuso" | Accendi il PC, oppure esegui `npm run aiutante` |
-| Il video si vede ma non si sente | L'audio è in un formato che il browser non legge: usa VLC |
+| Il video si vede ma non si sente | L'audio è in un formato che il browser non legge: usa VLC, oppure converti il file |
+| Una lingua o un sottotitolo è in grigio nel lettore | Il browser non sa leggere quella traccia: usa VLC, oppure converti il file |
+| Un ospite ha dimenticato la password | **Amici → Nuovo invito**: la sua lista resta |
+| "Troppi tentativi" | Aspetta il tempo indicato. Da casa puoi entrare anche se qualcuno sta provando da fuori |
 | VLC non trovato | Scrivi il percorso in `.env` con `ALM_VLC` |
 | Password dimenticata | Avvia una volta il contenitore con `ALM_AZZERA_PASSWORD: "si"`, poi togli la riga |
 | Una serie ha gli episodi sbagliati | Nella scheda, **Correggi titolo, sinossi o episodi**: indica la pagina TMDB e il primo episodio |
@@ -273,3 +288,50 @@ I titoli aggiunti partono da **Da guardare**. Per segnare quelli già visti: **S
 **Sul telefono** la sezione è uguale; il quadratino con la spunta avvia la selezione.
 
 <img src="screenshots/telefono-altri.webp" alt="Altri video sul telefono" width="250">
+
+## 15. Accesso per gli amici
+
+Un amico può entrare nell'app con nome e password, guardare dal browser i video che hai sul NAS e tenere una lista sua. Serve l'app sul NAS, con l'[accesso da fuori casa](#accesso-da-fuori-casa).
+
+**Attivarlo.** Aggiungi `ALM_OSPITI: "si"` alla configurazione del contenitore e ricrea l'applicazione. Senza questa riga nessun ospite può entrare.
+
+**Invitare.**
+
+1. Apri l'app dall'indirizzo https e premi **Amici**.
+2. Accanto al nome premi **Attiva accesso**: compare un link.
+3. Copialo e mandalo in privato. Vale 7 giorni e una volta sola: chi lo apre sceglie la propria password, che tu non vedi.
+
+![Amici e accessi](screenshots/amici.webp)
+
+- **Blocca** lo fa uscire da tutti i dispositivi; la sua lista resta.
+- **Nuovo invito** serve anche a chi ha dimenticato la password.
+- **Elimina** cancella l'amico con la sua lista, i voti e le note.
+
+**Che cosa vedono.** Solo i titoli della tua lista che hanno file sul NAS. Mai le tue note, i tuoi voti, i nomi dei file o i video amatoriali. Nella stessa finestra puoi spegnere interi tipi, scegliere quanti ospiti possono guardare insieme e provare con **Vedi come ospite**. Dalla scheda di un titolo puoi nasconderlo.
+
+**Insieme.** Se in un titolo scegli un amico in **Con chi lo guardi**, gli episodi che segni valgono anche per lui. Di quei titoli vedi a che episodio è arrivato e il suo voto; il resto della sua lista e le note non compaiono nell'app.
+
+> I video escono dalla tua connessione: la qualità dipende dalla velocità di invio. Condividi solo ciò che hai il diritto di condividere.
+
+## 16. Che cosa vede un ospite
+
+Dalla pagina d'ingresso si sceglie **Ospite** e si entra con nome e password.
+
+![Pagina d'ingresso](screenshots/accesso.webp)
+
+- **Home**: riprendi da dove eri, titoli da vedere insieme, ultimi arrivi.
+- **Catalogo**: tutto ciò che si può guardare. **Da guardare** lo aggiunge alla lista.
+- **La mia lista**: stati, voti e note personali.
+- **Insieme**: i titoli condivisi e a che punto siete. Se un episodio segnato insieme non lo hai visto, premi **Non l'ho visto**.
+- **Profilo** (l'iniziale in alto): cambia la password o esci.
+
+![Home di un ospite](screenshots/ospite-home.webp)
+
+![Scheda di un titolo per un ospite](screenshots/ospite-scheda.webp)
+
+Il lettore è lo stesso, senza VLC. Si guarda un video per volta: aprendone uno sul telefono, quello sul computer si ferma. Verso la fine l'episodio si segna visto.
+
+<p>
+<img src="screenshots/telefono-ospite.webp" alt="Home di un ospite sul telefono" width="250">
+<img src="screenshots/telefono-lettore.webp" alt="Lettore sul telefono, con il menu aperto" width="250">
+</p>

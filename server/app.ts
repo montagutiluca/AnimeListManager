@@ -1,5 +1,6 @@
 import Fastify from 'fastify'
 import statici from '@fastify/static'
+import { avanzamenti } from './insieme.ts'
 import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -15,7 +16,8 @@ import {
 } from './archivio.ts'
 import { discoDiretto, type Avvia, type Disco, type Radici } from './disco.ts'
 import type { Ponte } from './ponte.ts'
-import { ROTTA_VIDEO, rotteVideo } from './video.ts'
+import { rottePreferenze } from './preferenze.ts'
+import { ROTTA_SOTTOTITOLI, ROTTA_VIDEO, rotteVideo } from './video.ts'
 import { conRipresa, creaRiproduzione, type Riproduzione } from './riproduzione.ts'
 import { creaArchiviazione, type Archiviazione, type Destinazione } from './archiviazione.ts'
 import { conUscite, creaUscite, type Uscite } from './uscite.ts'
@@ -27,6 +29,11 @@ import { impostaTitoliEpisodi, titoliIncollati } from './titoliEpisodi.ts'
 import { impostaTitolo } from './titoli.ts'
 import { eliminaLink, leggiLink, leggiSiti, salvaLink } from './siti.ts'
 import { proteggi, type Accesso } from './accesso.ts'
+import { rotteOspiti } from './ospiti.ts'
+import { conProblemi, problemiDi, rotteCatalogo, visibilita } from './catalogo.ts'
+import { stato as statoProblemi } from './compatibilita.ts'
+import type { Elenco } from './elenco.ts'
+import { LINGUE, conTracce, tracceDi } from './lingue.ts'
 import { impostaAnno, leggiStatistiche } from './statistiche.ts'
 import type { Sincro } from './sincro.ts'
 import { CAMPI, applica, confronta, type Campo } from './confronto.ts'
@@ -43,7 +50,10 @@ const data = { type: ['integer', 'null'] } as const
 
 type Id = { Params: { id: number } }
 
-export function creaApp(db: DB, o: { dist: string; hostAmmessi: string[]; radici?: Radici; disco?: Disco; ponte?: Ponte; cerca?: CercaPerId; avvia?: Avvia; dopoAggiunta?: (animeId: number) => Promise<unknown>; testi?: Testo; altri?: Altri; accesso?: Accesso; uscite?: Uscite; riproduzione?: Riproduzione; archiviazione?: Archiviazione; sincro?: Sincro; proxy?: string; hostHttps?: string }) {
+/** Script e dati solo da qui; le copertine arrivano da AniList e TMDB. */
+const POLITICA = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+
+export function creaApp(db: DB, o: { dist: string; hostAmmessi: string[]; radici?: Radici; disco?: Disco; ponte?: Ponte; cerca?: CercaPerId; avvia?: Avvia; dopoAggiunta?: (animeId: number) => Promise<unknown>; testi?: Testo; altri?: Altri; accesso?: Accesso; uscite?: Uscite; riproduzione?: Riproduzione; archiviazione?: Archiviazione; sincro?: Sincro; elenco?: Elenco; proxy?: string; hostHttps?: string; ospiti?: boolean }) {
   const cerca = o.cerca ?? cercaPerId
   const testi = o.testi ?? creaTesti(db, { cerca })
   const altri = o.altri ?? creaAltri(db, { cerca })
@@ -57,7 +67,7 @@ export function creaApp(db: DB, o: { dist: string; hostAmmessi: string[]; radici
 
   // Anche con la password, rifiuta le richieste provenienti da altri siti aperti nel browser.
   app.addHook('onRequest', async (req, rep) => {
-    rep.headers({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'Content-Security-Policy': "frame-ancestors 'none'" })
+    rep.headers({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'Content-Security-Policy': POLITICA, 'X-Robots-Tag': 'noindex, nofollow' })
     const origine = req.headers.origin
     const hostOrigine = origine === undefined ? null : URL.parse(origine)?.hostname ?? ''
     if (!ammessi.has(req.hostname) || (hostOrigine !== null && !ammessi.has(hostOrigine))) {
@@ -69,8 +79,10 @@ export function creaApp(db: DB, o: { dist: string; hostAmmessi: string[]; radici
     }
   })
 
-  proteggi(app, o.accesso, new Set([...o.ponte?.libere ?? [], ROTTA_VIDEO]))
-  rotteVideo(app, db, disco)
+  const { amicoEliminato } = proteggi(app, o.accesso, new Set([...o.ponte?.libere ?? [], ROTTA_VIDEO, ROTTA_SOTTOTITOLI]), db, o.ospiti)
+  rotteCatalogo(app, db)
+  rotteOspiti(app, db, rotteVideo(app, db, disco))
+  rottePreferenze(app, db)
   if (o.ponte) {
     o.ponte.rotte(app, (luogo, e) => inEsclusiva(async () => {
       await scansiona(db, luogo, async () => { if (!e.file) throw new Error(e.errore ?? 'elenco non ricevuto'); return e.file })
@@ -78,14 +90,17 @@ export function creaApp(db: DB, o: { dist: string; hostAmmessi: string[]; radici
     }), riproduzione.registra)
   } else app.get('/api/aiutante', async () => ({ serve: false, nome: null, collegato: false }))
 
-  app.setErrorHandler((e: Error & { validation?: unknown; statusCode?: number }, _req, rep) => {
+  app.setErrorHandler((e: Error & { validation?: unknown; statusCode?: number }, req, rep) => {
     if (e instanceof ErroreDati) return rep.code(e.codice).send({ errore: e.message })
     if (e.validation) return rep.code(400).send({ errore: `Dati non validi: ${e.message}` })
     if (e.message.includes('UNIQUE constraint failed: amico')) {
       return rep.code(409).send({ errore: 'Esiste già un amico con questo nome' })
     }
     console.error(e)
-    return rep.code(e.statusCode ?? 500).send({ errore: e.message })
+    const codice = e.statusCode ?? 500
+    // Un errore imprevisto può nominare cartelle e file: solo l'amministratore lo legge per intero.
+    const riservato = codice >= 500 && /^\/api\/(ospite|accesso|video)\b/.test(req.routeOptions.url ?? '')
+    return rep.code(codice).send({ errore: riservato ? 'Qualcosa non ha funzionato. Riprova tra poco' : e.message })
   })
 
   app.addContentTypeParser(['text/xml', 'application/xml'], { parseAs: 'string' }, (_req, corpo, fatto) => fatto(null, corpo))
@@ -94,7 +109,7 @@ export function creaApp(db: DB, o: { dist: string; hostAmmessi: string[]; radici
     const link = leggiLink(db)
     const cartelle = cartelleAltri(db)
     return {
-      visioni: conRipresa(db, conFile(db, conUscite(db, leggiLista(db)))).map((v) => ({ ...v, link: link.get(v.anime_id) ?? [], cartelle: cartelle.get(v.anime_id) ?? [] })),
+      visioni: conTracce(db, conProblemi(db, conRipresa(db, conFile(db, conUscite(db, leggiLista(db)))))).map((v) => ({ ...v, link: link.get(v.anime_id) ?? [], cartelle: cartelle.get(v.anime_id) ?? [] })),
       amici: db.prepare('SELECT id, nome FROM amico ORDER BY nome COLLATE NOCASE').all(),
       automatico: riproduzione.ultimo(),
       spostato: archiviazione.ultimo(),
@@ -112,7 +127,8 @@ export function creaApp(db: DB, o: { dist: string; hostAmmessi: string[]; radici
   })
 
   app.get<Id>('/api/anime/:id', { schema: { params } }, async (r) => ({
-    ...leggiScheda(db, r.params.id), ...testiDi(db, r.params.id), incollati: titoliIncollati(db, r.params.id), serie: serieDi(db, r.params.id), ...fileDi(db, r.params.id), archivia: archiviazione.di(r.params.id), siti: leggiSiti(db),
+    ...leggiScheda(db, r.params.id), ...testiDi(db, r.params.id), incollati: titoliIncollati(db, r.params.id), serie: serieDi(db, r.params.id), ...fileDi(db, r.params.id), problemi: problemiDi(db, r.params.id), tracce: tracceDi(db, r.params.id), archivia: archiviazione.di(r.params.id), siti: leggiSiti(db),
+    ospiti: o.ospiti ? visibilita(db, r.params.id) : null, insieme: o.ospiti ? avanzamenti(db, r.params.id) : null,
   }))
 
   app.get<{ Querystring: { q?: string } }>('/api/cerca', async (r) => {
@@ -157,7 +173,7 @@ export function creaApp(db: DB, o: { dist: string; hostAmmessi: string[]; radici
           episodio: { type: 'integer', minimum: 0 },
           voto: { type: ['integer', 'null'], minimum: 1, maximum: 10 },
           note: { type: 'string', maxLength: 5000 },
-          lingua: { type: ['string', 'null'], enum: ['ita', 'sub', null] },
+          lingue: { type: 'array', uniqueItems: true, items: { type: 'string', enum: [...LINGUE] } },
           amici: amiciSchema,
         },
       },
@@ -248,6 +264,7 @@ export function creaApp(db: DB, o: { dist: string; hostAmmessi: string[]; radici
 
   app.delete<Id>('/api/amici/:id', { schema: { params } }, async (r) => {
     db.prepare('DELETE FROM amico WHERE id = ?').run(r.params.id)
+    amicoEliminato()
     return { ok: true }
   })
 
@@ -486,6 +503,9 @@ export function creaApp(db: DB, o: { dist: string; hostAmmessi: string[]; radici
     ignoraMancante(db, r.params.id, r.body.ignorato)
     return { ok: true }
   })
+
+  // ---------- Video che nel browser non vanno ----------
+  app.get('/api/compatibilita', async () => o.elenco?.stato() ?? { ...statoProblemi(db), errore: null })
 
   // La chiave resta sul server: al browser si dice solo se c'è.
   app.get('/api/impostazioni', async () => ({
