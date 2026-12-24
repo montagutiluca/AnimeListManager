@@ -138,7 +138,7 @@ Audio, subtitles and speed are remembered for each series. On the keyboard: spac
 
 The browser plays MP4 and MKV with H.264, HEVC or AV1 video and AAC audio, if the device supports them. Other formats (AVI, AC3 audio) and subtitles made of images need VLC.
 
-**Converting files.** [VideoOptimizer](https://github.com/Holycleric/VideoOptimizer) prepares videos for both the TV and the browser. If you set `cartella_app` in its `config.json` to the app's `dati` folder, it also delivers the list of files to fix and of their languages: the list then shows **Non nel browser** (not in the browser) or **Muto nel browser** (silent in the browser), and the details warn you when the languages you set do not match the files.
+**Converting files.** [VideoOptimizer](https://github.com/montagutiluca/VideoOptimizer) prepares videos for both the TV and the browser. If you set `cartella_app` in its `config.json` to the app's `dati` folder, it also delivers the list of files to fix and of their languages: the list then shows **Non nel browser** (not in the browser) or **Muto nel browser** (silent in the browser), and the details warn you when the languages you set do not match the files.
 
 **From a web site**: if you open the next episode from a saved link, when you come back the app asks whether you have seen it.
 

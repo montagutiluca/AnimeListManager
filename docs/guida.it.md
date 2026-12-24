@@ -135,7 +135,7 @@ Audio, sottotitoli e velocità restano memorizzati per ogni serie. Con la tastie
 
 Il browser legge MP4 e MKV con video H.264, HEVC o AV1 e audio AAC, se il dispositivo li supporta. Per gli altri formati (AVI, audio AC3) e per i sottotitoli fatti di immagini serve VLC.
 
-**Convertire i file.** [VideoOptimizer](https://github.com/Holycleric/VideoOptimizer) prepara i video per la TV e per il browser. Se nel suo `config.json` indichi in `cartella_app` la cartella `dati` dell'app, le consegna anche l'elenco dei file da sistemare e delle lingue: nella lista compaiono **Non nel browser** o **Muto nel browser**, e la scheda ti avvisa se le lingue indicate non corrispondono ai file.
+**Convertire i file.** [VideoOptimizer](https://github.com/montagutiluca/VideoOptimizer) prepara i video per la TV e per il browser. Se nel suo `config.json` indichi in `cartella_app` la cartella `dati` dell'app, le consegna anche l'elenco dei file da sistemare e delle lingue: nella lista compaiono **Non nel browser** o **Muto nel browser**, e la scheda ti avvisa se le lingue indicate non corrispondono ai file.
 
 **Da un sito**: se apri il prossimo episodio da un link salvato, quando torni l'app ti chiede se lo hai visto.
 

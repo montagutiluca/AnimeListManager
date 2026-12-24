@@ -41,7 +41,7 @@ A personal, self-hosted anime list: what you have seen, which episode you are on
 ## Quick start
 
 ```powershell
-git clone https://github.com/Holycleric/AnimeListManager.git
+git clone https://github.com/montagutiluca/AnimeListManager.git
 cd AnimeListManager
 npm ci
 npm run build
