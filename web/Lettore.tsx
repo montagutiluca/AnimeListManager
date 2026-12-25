@@ -4,7 +4,7 @@ import { Comandi, MISURE, Sottotitoli, type Misura, type Scelte } from './Comand
 import { Icona } from './Icone.tsx'
 import { leggeHevc, senzaImmagini } from './aiutoVideo.ts'
 import { ANDROID, TELEFONO } from './schermo.ts'
-import { accendi, attuale, conAudio, conSottotitoli, daRicordare, vociAudio, vociSottotitoli, type Preferenze, type Tracce } from './tracce.ts'
+import { accendi, attuale, conAudio, conSottotitoli, conVolume, daRicordare, vociAudio, vociSottotitoli, type Preferenze, type Tracce } from './tracce.ts'
 
 export interface Aperto { visione: number; file: number; episodio: number; fino: number; inizio: number }
 /** `inizio` e `conta`: li dice il server a chi non li sa prima di aprire. */
@@ -51,8 +51,8 @@ export function Lettore({ anime, aperto, collega, salvataggio, preferenze, conta
   visto: (segnato: boolean) => void
   /** null: si guarda solo nel browser. */
   passaAVlc: (() => void) | null
-  /** Apre l'episodio dopo, se è sul NAS. */
-  avanti: (() => void) | null
+  /** L'episodio dopo, se è sul NAS. */
+  avanti: { episodio: number; apri: () => void } | null
   nota?: string
   messaggio: ReactNode
 }) {
@@ -65,6 +65,8 @@ export function Lettore({ anime, aperto, collega, salvataggio, preferenze, conta
   const [punto, setPunto] = useState(aperto.inizio)
   const schermo = useRef<HTMLDivElement>(null)
   const [scelte, setScelte] = useState<Preferenze>({})
+  // Le scelte più recenti e quelle già ricordate sul server, anche per chi le legge fuori dal disegno.
+  const ultime = useRef<Preferenze>({}), ricordate = useRef<Preferenze>({})
   const [misura, setMisura] = useState<Misura>(() => MISURE.find((m) => m === localStorage.getItem('sottotitoli')) ?? 'medi')
   const [menu, setMenu] = useState(false)
   const [vivo, setVivo] = useState(true)
@@ -87,7 +89,13 @@ export function Lettore({ anime, aperto, collega, salvataggio, preferenze, conta
       if (!vale) return chiuso?.(d.url)
       if (d.inizio !== undefined) { setPunto(d.inizio); s.current.prima = s.current.da = d.inizio }
       if (d.conta !== undefined) s.current.conta = d.conta
-      setScelte(d.preferenze ?? {})
+      // Passando all'episodio dopo vale il volume di adesso: quello appena cambiato può non essere ancora arrivato al server.
+      const volume = ultime.current.volume ?? d.preferenze?.volume
+      const p = { ...d.preferenze, ...(volume !== undefined && { volume }) }
+      ricordate.current = ultime.current = p
+      setScelte(p)
+      // Il telefono ha i suoi tasti e qui non mostra il volume: abbassato dal PC non si potrebbe rialzare.
+      if (volume !== undefined && !TELEFONO) s.current.volume = volume
       setSorgente(d); setImpossibile(d.impossibile || SOLO_VLC.test(d.nome ?? ''))
     }, (e) => { if (vale) setProblema((e as Error).message) })
     return () => { vale = false }
@@ -132,8 +140,28 @@ export function Lettore({ anime, aperto, collega, salvataggio, preferenze, conta
     const e = video.current
     // Cambiare audio ricarica il video: si riparte dallo stesso punto, in pausa se lo era.
     if (e && e.readyState > 0 && attuale(sorgente?.tracce, p).audio?.indice !== audio?.indice) { s.current.da = e.currentTime; s.current.fermo = e.paused; ultimo.current() }
+    ultime.current = p
     setScelte(p)
-    void chiama('PUT', preferenze, daRicordare(p, scelte)).catch(() => {})
+    invia()
+  }
+  const invia = () => {
+    clearTimeout(attesaVolume.current)
+    ricordate.current = daRicordare(ultime.current, ricordate.current)
+    void chiama('PUT', preferenze, ricordate.current).catch(() => {})
+  }
+  const attesaVolume = useRef(0)
+  const volumeCambiato = () => {
+    const e = video.current
+    if (!e) return
+    s.current.volume = e.volume
+    s.current.muto = e.muted
+    const p = TELEFONO ? null : conVolume(ultime.current, e.volume, e.muted)
+    if (!p) return
+    ultime.current = p
+    setScelte(p)
+    // Trascinando il cursore arrivano decine di valori: si manda l'ultimo.
+    clearTimeout(attesaVolume.current)
+    attesaVolume.current = window.setTimeout(invia, 400)
   }
   const testi = vociSottotitoli(sorgente?.tracce)
   const daAccendere = accendi(sorgente?.tracce)
@@ -273,14 +301,15 @@ export function Lettore({ anime, aperto, collega, salvataggio, preferenze, conta
         // Resta lo stesso da un episodio all'altro: così lo schermo intero non si chiude.
         <div ref={schermo} tabIndex={-1} className={`schermo${intero ? ' intero' : ''}${vivo || fermo || menu ? '' : ' nascosti'}`} onPointerMove={(e) => { if (e.pointerType !== 'touch') muovi() }}
           onClick={(e) => { if (e.detail > 0 && !(e.target as HTMLElement).closest('.menu-video, input')) schermo.current?.focus({ preventScroll: true }) }}>
-          {sorgente && <video ref={video} key={sorgente.url} src={indirizzo!} playsInline preload="metadata" onLoadedMetadata={pronto} onTimeUpdate={scorre} onError={guasto} onClick={tocco} onDoubleClick={() => { if (!TELEFONO) schermoIntero() }}
+          {/* Chiavi diverse per video e comandi: se coincidono, cambiando episodio il video finito resta nella pagina. */}
+          {sorgente && <video ref={video} key={`video ${sorgente.url}`} src={indirizzo!} playsInline preload="metadata" onLoadedMetadata={pronto} onTimeUpdate={scorre} onError={guasto} onClick={tocco} onDoubleClick={() => { if (!TELEFONO) schermoIntero() }}
             onPause={() => { setFermo(true); manda() }} onPlay={() => { setFermo(false); setFinito(false) }} onEnded={() => { manda(); setFinito(true) }}
-            onWaiting={() => setAttesa(true)} onPlaying={() => setAttesa(false)} onCanPlay={() => setAttesa(false)} onVolumeChange={() => { s.current.volume = video.current!.volume; s.current.muto = video.current!.muted }} />}
+            onWaiting={() => setAttesa(true)} onPlaying={() => setAttesa(false)} onCanPlay={() => setAttesa(false)} onVolumeChange={volumeCambiato} />}
           {(!sorgente || attesa) && <p className="carico" role="status">{sorgente ? 'Carico…' : 'Preparo il video…'}</p>}
           {sorgente && sottotitoli && <Sottotitoli video={video} url={sorgente.url} indice={sottotitoli.indice} misura={misura} />}
           {intero && <p className="quale comandi">{titolo}</p>}
-          {sorgente && <Comandi key={sorgente.url} video={video} scelte={comandi} menu={menu} setMenu={setMenu} intero={intero} schermoIntero={schermoIntero} salta={salta} />}
-          {intero && finito && avanti && <button className="primario dopo" onClick={avanti}><Icona nome="play" piena />Episodio {sigla(anime, aperto.fino + 1)}</button>}
+          {sorgente && <Comandi key={`comandi ${sorgente.url}`} video={video} scelte={comandi} menu={menu} setMenu={setMenu} intero={intero} schermoIntero={schermoIntero} salta={salta} />}
+          {intero && finito && avanti && <button className="primario dopo" onClick={avanti.apri}><Icona nome="play" piena />Episodio {sigla(anime, avanti.episodio)}</button>}
         </div>
       )}
       {impossibile && (
@@ -288,7 +317,7 @@ export function Lettore({ anime, aperto, collega, salvataggio, preferenze, conta
       )}
       {problema && <p role="alert" className="errore">{problema}</p>}
       <div className="azioni">
-        {avanti && (finito || s.current.segnato) && <button className="primario" onClick={avanti}><Icona nome="play" piena />Episodio {sigla(anime, aperto.fino + 1)}</button>}
+        {avanti && (finito || s.current.segnato) && <button className="primario" onClick={avanti.apri}><Icona nome="play" piena />Episodio {sigla(anime, avanti.episodio)}</button>}
         {inVlc}
       </div>
       {!impossibile && sorgente && <p className="tenue">{!TELEFONO && 'Tasti: spazio per la pausa, frecce per andare avanti o indietro di 10 secondi, F per lo schermo intero, C per i sottotitoli, M per l\'audio. '}{passaAVlc && <>VLC serve solo per le lingue che il browser non sa leggere e per i sottotitoli fatti di immagini{!TELEFONO && ': apri il file che si scarica, su un computer con VLC installato'}.</>}</p>}

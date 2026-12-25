@@ -1,5 +1,5 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import { LINGUE, STATI, chiama, TIPI, altro, infoAnime, nomeEpisodi, nomeLingua, normalizza, nomeLuogo, nomeStato, nomeTipo, orologio, sigla, sigleLingue, unico, tempo, type Amico, type Automatico, type Spostato, type Stato, type Tipo, type Visione } from './api.ts'
+import { LINGUE, STATI, chiama, TIPI, altro, infoAnime, nomeEpisodi, nomeLingua, normalizza, nomeLuogo, nomeStato, nomeTipo, orologio, sigla, sigleLingue, unico, tempo, type Amico, type Automatico, type DatiScheda, type Spostato, type Stato, type Tipo, type Visione } from './api.ts'
 import { Aggiungi, Scheda } from './Pannelli.tsx'
 import { Amici } from './Amici.tsx'
 import { AbbinaAltri, AggiungiAltro, Selezione } from './Altri.tsx'
@@ -11,6 +11,7 @@ import { Confronta } from './Confronta.tsx'
 import { Novita, Nuovo, daVedere, restano } from './Novita.tsx'
 import { Statistiche } from './Statistiche.tsx'
 import { Lettore, type Aperto } from './Lettore.tsx'
+import { dopo } from './dopo.ts'
 import { Tema } from './Tema.tsx'
 import { ChiediSchermo } from './ChiediSchermo.tsx'
 import { leggiSchermo, scegliSchermo, useSchermo } from './schermo.ts'
@@ -284,9 +285,9 @@ export function App() {
       altra: { nome: 'No', fn: () => { localStorage.removeItem(APERTO); setAvviso(null) } },
     })
   }, [tutte, automatico, spostato])
-  const apriLettore = (v: Visione, file: number, episodio: number) => {
+  const apriLettore = (v: Visione, file: number, episodio: number, ultimo = episodio) => {
     const prossimo = episodio === v.episodio + 1 && v.stato !== 'completato'
-    const fino = prossimo ? v.prossimo?.fino ?? episodio : episodio
+    const fino = prossimo ? v.prossimo?.fino ?? ultimo : ultimo
     if (!history.state?.lettore) history.pushState({ ...history.state, lettore: true }, '', location.search || '?')
     setAvviso(null)
     // Si riprende qualche secondo prima, come in VLC.
@@ -324,6 +325,16 @@ export function App() {
 
   // Con una finestra aperta la pagina sotto non si può toccare: in Novità e nella scheda il messaggio, con Annulla, sta dentro la finestra.
   const inVisione = lettore ? tutte?.find((v) => v.id === lettore.visione) : undefined
+  // I file della serie aperta: servono a proporre l'episodio dopo, anche quando se ne riguarda uno.
+  const [suoi, setSuoi] = useState<{ anime: number; file: DatiScheda['file'] } | null>(null)
+  const animeAperto = inVisione?.anime_id
+  useEffect(() => {
+    if (animeAperto === undefined) return
+    let vale = true
+    chiama<DatiScheda>('GET', `/anime/${animeAperto}`).then((d) => { if (vale) setSuoi({ anime: animeAperto, file: d.file.filter((f) => f.luogo === 'archivio') }) }, () => {})
+    return () => { vale = false }
+  }, [animeAperto, lettore?.file])
+  const segue = lettore && inVisione && suoi?.anime === inVisione.anime_id ? dopo(suoi.file, lettore, inVisione) : null
   const messaggio = (
     <div className={`avviso ${avviso?.errore ? 'errore' : ''}`} role="status">
       {avviso && <>
@@ -554,7 +565,7 @@ export function App() {
       }} />}
       {lettore && inVisione && <Lettore anime={inVisione.anime} aperto={lettore} conta={lettore.episodio === inVisione.episodio + 1 && inVisione.stato !== 'completato'}
         collega={() => chiama('POST', `/file/${lettore.file}/collegamento?anime=${inVisione.anime_id}`)} preferenze={`/anime/${inVisione.anime_id}/preferenze`} salvataggio={`/visioni/${inVisione.id}/video`} chiudi={chiudiLettore} visto={() => void carica()} passaAVlc={() => { if (Number.isInteger(lettore.episodio)) sulWeb(inVisione, lettore.episodio) }}
-        avanti={inVisione.episodio === lettore.fino && inVisione.prossimo?.nas ? () => apriLettore(inVisione, inVisione.prossimo!.nas!, lettore.fino + 1) : null} messaggio={messaggio} />}
+        avanti={segue && { episodio: segue.episodio, apri: () => apriLettore(inVisione, segue.id, segue.episodio, segue.fino) }} messaggio={messaggio} />}
     </>
   )
 }

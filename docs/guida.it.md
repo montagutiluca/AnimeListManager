@@ -129,7 +129,7 @@ Il pulsante con i cursori apre il menu del lettore:
 - **Sottotitoli**: quelli dentro il file, in tre dimensioni. Il pulsante **CC** li accende e li spegne. Se ascolti in italiano e il file ha i soli cartelli, compaiono da soli.
 - **Velocità**: 1×, 1,25×, 1,5× o 2×.
 
-Audio, sottotitoli e velocità restano memorizzati per ogni serie. Con la tastiera: spazio (pausa), frecce (10 secondi avanti o indietro), F (schermo intero), C (sottotitoli), M (togli l'audio).
+Audio, sottotitoli, velocità e volume restano memorizzati per ogni serie; sul telefono il volume si regola con i suoi tasti. Alla fine di un episodio, anche quando lo riguardi, un pulsante apre il successivo. Con la tastiera: spazio (pausa), frecce (10 secondi avanti o indietro), F (schermo intero), C (sottotitoli), M (togli l'audio).
 
 > **Sul computer serve l'accelerazione grafica attiva.** In Chrome o Edge: **Impostazioni → Sistema**, poi riavvia il browser. Senza, i video HEVC si sentono ma lo schermo resta nero. Vale anche per gli ospiti.
 

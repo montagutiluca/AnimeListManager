@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { accendi, attuale, conAudio, conSottotitoli, vociAudio, vociSottotitoli, type Tracce } from '../web/tracce.ts'
+import { accendi, attuale, conAudio, conSottotitoli, conVolume, vociAudio, vociSottotitoli, type Tracce } from '../web/tracce.ts'
 
 const a = (indice: number, lingua: string, x = {}) => ({ indice, lingua, canali: 2, commento: false, web: true, ...x })
 const s = (indice: number, lingua: string, x = {}) => ({ indice, lingua, cartelli: false, commento: false, testo: true, ...x })
@@ -44,4 +44,13 @@ test('il pulsante dei sottotitoli accende quelli più utili', () => {
   assert.equal(accendi(DUE), 'ita')
   assert.equal(accendi({ audio: [], sottotitoli: [s(0, 'eng'), s(1, 'ita', { cartelli: true })] }), 'eng')
   assert.equal(accendi({ audio: [], sottotitoli: [s(0, 'ita', { testo: false })] }), null)
+})
+
+test('volume: si ricorda quando cambia; togliere l\'audio non cancella quello scelto', () => {
+  assert.deepEqual(conVolume({ velocita: 1.25 }, 0.15000000000000002, false), { velocita: 1.25, volume: 0.15 })
+  assert.deepEqual(conVolume({ volume: 0.2 }, 1, false), { volume: 1 })
+  assert.equal(conVolume({ volume: 0.2 }, 0.2, false), null)
+  assert.equal(conVolume({}, 1, false), null)
+  assert.equal(conVolume({ volume: 0.2 }, 0, true), null)
+  assert.equal(conVolume({ volume: 0.2 }, 0.5, true), null)
 })

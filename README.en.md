@@ -13,7 +13,7 @@ A personal, self-hosted anime list: what you have seen, which episode you are on
 - **List** with five states, ratings, notes, rewatches, and separate progress for each group of friends. Three views, light and dark theme.
 - **Italian details**: titles, synopsis and episode titles from AniList, Wikipedia and TMDB, falling back to English.
 - **Your files**: recognises series, season and episode from file names, suggests the match and lets you confirm it. Shows missing episodes.
-- **Playback** in VLC on the PC, or in the browser on phones and laptops. The episode is marked as seen near the end, with an undo. In the player you choose audio language, subtitles and speed, remembered for each series.
+- **Playback** in VLC on the PC, or in the browser on phones and laptops. The episode is marked as seen near the end, with an undo. In the player you choose audio language, subtitles, speed and volume, remembered for each series.
 - **Access for friends**, by invitation: they browse the NAS catalogue, watch in the browser and keep their own list, ratings and notes. Episodes watched together move forward for both.
 - **Renaming** with Italian episode titles, and **moving** watched episodes from the PC to the NAS, checked by hash.
 - **New episodes**: badge, dedicated page and Windows notification.

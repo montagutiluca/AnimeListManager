@@ -6,7 +6,7 @@ import type { DB } from './db.ts'
 import { ErroreDati } from './errori.ts'
 
 /** Come si guarda una serie: vale su tutti i dispositivi. `sottotitoli`: per ogni lingua dell'audio, "no", una lingua, "ita:cartelli", o "ita:2" per la seconda traccia uguale. */
-export interface Preferenze { audio?: string; sottotitoli?: Record<string, string>; velocita?: number }
+export interface Preferenze { audio?: string; sottotitoli?: Record<string, string>; velocita?: number; /** Da 0,05 a 1. */ volume?: number }
 
 /** `ospite` null: l'amministratore. */
 export function leggiPreferenze(db: DB, ospite: number | null, animeId: number): Preferenze | null {
@@ -24,7 +24,7 @@ const schema = {
   params,
   body: {
     type: 'object', additionalProperties: false,
-    properties: { audio: lingua, velocita: { type: 'number', enum: [1, 1.25, 1.5, 2] }, sottotitoli: { type: 'object', maxProperties: 20, propertyNames: lingua, additionalProperties: lingua } },
+    properties: { audio: lingua, velocita: { type: 'number', enum: [1, 1.25, 1.5, 2] }, volume: { type: 'number', minimum: 0.05, maximum: 1 }, sottotitoli: { type: 'object', maxProperties: 20, propertyNames: lingua, additionalProperties: lingua } },
   },
 } as const
 type Rotta = { Params: { id: number }; Body: Preferenze }

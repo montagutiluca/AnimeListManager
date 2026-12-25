@@ -55,6 +55,11 @@ const chiave = (audio: Voce | null) => (audio && /^[a-z]+$/.test(audio.valore) ?
 
 export const conAudio = (p: Preferenze, valore: string): Preferenze => ({ ...p, audio: valore })
 export const conSottotitoli = (t: Tracce | undefined, p: Preferenze, valore: string): Preferenze => ({ ...p, sottotitoli: { ...p.sottotitoli, [chiave(attuale(t, p).audio)]: valore } })
+/** Le scelte con il volume nuovo, null se non c'è nulla da ricordare: togliere l'audio vale solo per il momento. */
+export function conVolume(p: Preferenze, volume: number, muto: boolean): Preferenze | null {
+  const v = Math.round(volume * 100) / 100
+  return muto || v < 0.05 || v === (p.volume ?? 1) ? null : { ...p, volume: v }
+}
 /** Ciò che si può ricordare: un commento vale solo per il video aperto. */
 export const daRicordare = (p: Preferenze, prima: Preferenze): Preferenze => {
   const { audio, ...resto } = p

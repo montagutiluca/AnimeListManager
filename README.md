@@ -11,7 +11,7 @@ Una lista di anime personale, che tieni in casa tua: che cosa hai visto, a che e
 - **Lista** con cinque stati, voti, note, rewatch e un avanzamento separato per ogni gruppo di amici. Tre viste, tema chiaro e scuro.
 - **Schede in italiano**: titoli, sinossi ed episodi da AniList, Wikipedia e TMDB; dove manca l'italiano resta l'inglese.
 - **I tuoi file**: riconosce serie, stagione ed episodio dal nome, propone l'abbinamento e aspetta la tua conferma. Segnala gli episodi mancanti.
-- **Riproduzione** in VLC sul PC, oppure nel browser su telefono e portatile. L'episodio si segna visto verso la fine, e si può annullare. Nel lettore scegli lingua dell'audio, sottotitoli e velocità, ricordati per ogni serie.
+- **Riproduzione** in VLC sul PC, oppure nel browser su telefono e portatile. L'episodio si segna visto verso la fine, e si può annullare. Nel lettore scegli lingua dell'audio, sottotitoli, velocità e volume, ricordati per ogni serie.
 - **Accesso per gli amici**, su invito: sfogliano il catalogo del NAS, guardano dal browser e tengono lista, voti e note propri. Gli episodi visti insieme avanzano per tutti e due.
 - **Rinomina** con i titoli italiani degli episodi e **spostamento** di quelli visti dal PC al NAS, con controllo della copia.
 - **Nuovi episodi**: etichetta, pagina dedicata e notifica di Windows.

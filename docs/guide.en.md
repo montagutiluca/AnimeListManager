@@ -132,7 +132,7 @@ The sliders button opens the player menu:
 - **Sottotitoli** (subtitles): the ones inside the file, in three sizes. The **CC** button turns them on and off. If you listen in Italian and the file has a signs-only track, it appears by itself.
 - **Velocità** (speed): 1×, 1.25×, 1.5× or 2×.
 
-Audio, subtitles and speed are remembered for each series. On the keyboard: space (pause), arrows (10 seconds back or forward), F (full screen), C (subtitles), M (mute).
+Audio, subtitles, speed and volume are remembered for each series; on a phone you set the volume with its own buttons. At the end of an episode, even one you are watching again, a button opens the next one. On the keyboard: space (pause), arrows (10 seconds back or forward), F (full screen), C (subtitles), M (mute).
 
 > **On a computer, graphics acceleration must be on.** In Chrome or Edge: **Settings → System**, then restart the browser. Without it, HEVC videos play sound on a black screen. This applies to guests too.
 

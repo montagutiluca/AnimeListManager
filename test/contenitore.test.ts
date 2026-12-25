@@ -115,14 +115,14 @@ test('nel lettore: tracce, audio scelto, sottotitoli e scelte ricordate, per ogn
   // Il collegamento di un ospite non vale per un altro.
   assert.equal((await marco('GET', sub)).codice, 404)
 
-  const scelte = { audio: 'jpn', sottotitoli: { jpn: 'ita', ita: 'ita:cartelli' }, velocita: 1.5 }
+  const scelte = { audio: 'jpn', sottotitoli: { jpn: 'ita', ita: 'ita:cartelli' }, velocita: 1.5, volume: 0.15 }
   assert.equal((await giulia('PUT', '/ospite/titoli/1/preferenze', scelte)).codice, 200)
   await giulia('PUT', '/ospite/titoli/1/preferenze', { ...scelte, velocita: 2 })
   assert.deepEqual((await giulia('POST', '/ospite/titoli/1/apri', { episodio: 1 })).dati.preferenze, { ...scelte, velocita: 2 })
   assert.equal((await marco('POST', '/ospite/titoli/1/apri', { episodio: 1 })).dati.preferenze, undefined)
   await admin('PUT', '/anime/1/preferenze', { audio: 'ita' })
   assert.deepEqual((await admin('POST', '/file/1/collegamento?anime=1')).dati.preferenze, { audio: 'ita' })
-  assert.deepEqual([(await giulia('PUT', '/ospite/titoli/1/preferenze', { velocita: 9 })).codice, (await giulia('PUT', '/ospite/titoli/99/preferenze', {})).codice, (await admin('PUT', '/anime/99/preferenze', {})).codice], [400, 404, 404])
+  assert.deepEqual([(await giulia('PUT', '/ospite/titoli/1/preferenze', { velocita: 9 })).codice, (await giulia('PUT', '/ospite/titoli/1/preferenze', { volume: 0 })).codice, (await giulia('PUT', '/ospite/titoli/99/preferenze', {})).codice, (await admin('PUT', '/anime/99/preferenze', {})).codice], [400, 400, 404, 404])
 })
 
 test('la lingua indicata in VideoOptimizer completa quella che il file non dice', async (t) => {

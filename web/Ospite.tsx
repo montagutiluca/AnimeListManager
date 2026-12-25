@@ -2,6 +2,7 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, ty
 import { LINGUE, STATI, chiama, infoAnime, nomeEpisodi, nomeStato, nomeTipo, normalizza, orologio, sigla, unico, type Dati, type Lingua, type Stato } from './api.ts'
 import { Icona } from './Icone.tsx'
 import { Lettore } from './Lettore.tsx'
+import { dopo } from './dopo.ts'
 import { SchedaOspite } from './SchedaOspite.tsx'
 import { Tema } from './Tema.tsx'
 
@@ -175,8 +176,18 @@ export function AppOspite({ anteprima }: { anteprima: boolean }) {
     </div>
   )
   const voci = PAGINE.map((p) => <a key={p.id} href={`#/${p.id}`} aria-current={dove.pagina === p.id ? 'page' : undefined}><Icona nome={p.icona} />{p.nome}</a>)
-  const mia = video && mie.get(video.titolo.id)
-  const segue = video && mia && mia.episodio === video.fino && mia.prossimo?.web ? mia.prossimo : null
+  // Gli episodi del titolo aperto: servono a proporre quello dopo, anche quando se ne riguarda uno.
+  const [suoi, setSuoi] = useState<{ titolo: number; file: { episodio: number; fino: number; web: boolean }[] } | null>(null)
+  const titoloAperto = video?.titolo.id
+  useEffect(() => {
+    if (titoloAperto === undefined) return
+    let vale = true
+    chiama<{ presenti: { numero: number; fino: number; web: boolean }[] }>('GET', `/ospite/titoli/${titoloAperto}`)
+      .then((d) => { if (vale) setSuoi({ titolo: titoloAperto, file: d.presenti.map(({ numero, fino, web }) => ({ episodio: numero, fino, web })) }) }, () => {})
+    return () => { vale = false }
+  }, [titoloAperto])
+  const trovato = video && suoi?.titolo === video.titolo.id ? dopo(suoi.file, video, mie.get(video.titolo.id) ?? insieme.get(video.titolo.id)?.mia ?? NUOVA) : null
+  const segue = trovato?.web ? trovato : null
 
   return (
     <div className="ospite">
@@ -207,7 +218,7 @@ export function AppOspite({ anteprima }: { anteprima: boolean }) {
       {video && <Lettore anime={video.titolo} aperto={{ file: video.titolo.id, episodio: video.episodio, fino: video.fino, inizio: 0 }}
         collega={() => chiama('POST', `/ospite/titoli/${video.titolo.id}/apri`, { episodio: video.episodio })} preferenze={`/ospite/titoli/${video.titolo.id}/preferenze`} salvataggio={`/ospite/titoli/${video.titolo.id}/video`} conta={false}
         chiuso={(url) => void fetch('/api/ospite/video/chiuso', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) }).catch(() => {})}
-        visto={visto(video)} chiudi={chiudiVideo} passaAVlc={null} avanti={segue && (() => azioni.guarda(video.titolo, segue.episodio, segue.fino))}
+        visto={visto(video)} chiudi={chiudiVideo} passaAVlc={null} avanti={segue && { episodio: segue.episodio, apri: () => azioni.guarda(video.titolo, segue.episodio, segue.fino) }}
         nota={video.prima.stato !== 'completato' && video.episodio > video.prima.episodio + 1 ? `Sei all'episodio ${sigla(video.titolo, video.prima.episodio + 1)}: guardando questo l'avanzamento non cambia.` : undefined} messaggio={messaggio} />}
       {dove.titolo === null && !video && messaggio}
     </div>
