@@ -29,7 +29,9 @@ try {
   for (const f of ['package.json', 'package-lock.json', 'server', 'dist']) cpSync(join(radice, f), join(app, f), { recursive: true })
   if (existsSync(join(radice, '.env'))) cpSync(join(radice, '.env'), join(app, '.env'))
   mkdirSync(join(app, 'caddy'))
-  writeFileSync(join(app, 'caddy', 'Caddyfile'), readFileSync(join(radice, 'nas', 'Caddyfile'), 'utf8').replaceAll('esempio.ddns.net', process.env.ALM_DOMINIO ?? 'esempio.ddns.net'))
+  // Facoltativo: un'altra app dietro lo stesso Caddy. Il suo blocco si accoda, così un aggiornamento non lo cancella.
+  const altro = process.env.ALM_CADDY_ALTRO ? readFileSync(process.env.ALM_CADDY_ALTRO, 'utf8') : ''
+  writeFileSync(join(app, 'caddy', 'Caddyfile'), (readFileSync(join(radice, 'nas', 'Caddyfile'), 'utf8') + altro).replaceAll('esempio.ddns.net', process.env.ALM_DOMINIO ?? 'esempio.ddns.net'))
   esegui('npm ci --omit=dev --ignore-scripts --no-audit --no-fund', app)
   for (const c of ['dati', 'certificati']) mkdirSync(join(meta, c), { recursive: true })
   // Solo ora che il programma è pronto: la copia dei dati è la più recente possibile.
