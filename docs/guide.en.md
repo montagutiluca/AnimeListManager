@@ -1,6 +1,6 @@
 # User guide
 
-**English** · [Italiano](guida.it.md) · [Back to README](../README.md)
+[Italiano](guida.it.md) · **English** · [Back to README](../README.en.md)
 
 The interface is in Italian. This guide gives the Italian label in **bold**, followed by its meaning. The [table of labels](#14-labels) at the end lists the main ones.
 

@@ -1,6 +1,6 @@
 # Guida d'uso
 
-[English](guide.en.md) · **Italiano** · [Torna al README](../README.it.md)
+**Italiano** · [English](guide.en.md) · [Torna al README](../README.md)
 
 1. [Installazione sul PC](#1-installazione-sul-pc)
 2. [Primi passi](#2-primi-passi)
