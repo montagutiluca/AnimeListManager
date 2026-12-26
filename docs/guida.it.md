@@ -149,6 +149,8 @@ Un riepilogo o uno speciale senza numero proprio prende una **R** dopo il numero
 
 **Sposta sul NAS…** porta nell'archivio gli episodi visti che stanno sul PC. Confermi la cartella una volta per serie; da lì in poi, se vuoi, gli episodi visti in VLC si spostano da soli dopo 5 minuti. L'app copia il file, controlla che la copia sia identica e solo allora mette l'originale nel Cestino. Con **Sposta anche gli episodi non ancora visti** ci vanno subito tutti, così li guardi anche da fuori casa: restano da vedere.
 
+Per seguire tutti gli spostamenti insieme apri **File**: in cima, **Spostamenti sul NAS** mostra per ogni serie quanti episodi sono arrivati, quello in copia, quelli in attesa e quelli fermi, da riprovare. Quelli finiti restano visibili 12 ore e si possono ancora annullare.
+
 ![Spostamento degli episodi visti](screenshots/sposta-sul-nas.webp)
 
 ## 8. Novità e stagioni mancanti

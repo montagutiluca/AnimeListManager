@@ -6,6 +6,7 @@ import {
 import { Finestra, useAzione } from './Pannelli.tsx'
 import { useQui } from './schermo.ts'
 import { Icona } from './Icone.tsx'
+import { SpostamentiNas } from './SpostamentiNas.tsx'
 
 /*
  * Altri video: film, telefilm, cartoni, spettacoli, documentari e video personali.
@@ -172,6 +173,7 @@ export function AbbinaAltri({ visioni, chiudi, carica, impostazioni, avvisa, mes
         </div>
         <button disabled={occupato} onClick={() => esegui(async () => mostra(await chiama<Dati>('POST', '/altri/scansiona')))}>Rileggi le cartelle</button>
       </div>
+      <SpostamentiNas carica={carica} />
       {errore}
       {!dati && !errore && <p role="status">Leggo l'elenco dei file…</p>}
       {ricerca && <Avanzamento r={ricerca} />}

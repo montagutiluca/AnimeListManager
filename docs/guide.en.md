@@ -152,6 +152,8 @@ A recap or special without a number of its own takes an **R** after the number o
 
 **Sposta sul NAS…** (move to the NAS) archives the watched episodes that are on the PC. You confirm the folder once per series; after that, if you wish, episodes watched in VLC move by themselves after 5 minutes. The app copies the file, checks that the copy is identical and only then puts the original in the Recycle Bin. With **Sposta anche gli episodi non ancora visti** (also move the episodes not watched yet) they all go at once, so you can watch them away from home: they stay unwatched.
 
+To follow every move at once open **File**: at the top, **Spostamenti sul NAS** (moves to the NAS) shows for each series how many episodes have arrived, the one being copied, those waiting and those that stopped and can be retried. Finished ones stay listed for 12 hours and can still be undone.
+
 ![Moving watched episodes](screenshots/sposta-sul-nas.webp)
 
 ## 8. New episodes and missing seasons

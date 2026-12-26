@@ -89,7 +89,7 @@ export function Archivia({ animeId, titolo, chiudi, carica }: { animeId: number;
 const FASI: Record<Spostamento['fase'], string> = {
   attesa: 'In attesa', cestino: 'Copiato sul NAS, sposto l\'originale nel Cestino', fatto: 'Spostato sul NAS', riporta: 'Lo riporto sul PC', elimina: 'Riportato sul PC, tolgo la copia dal NAS',
 }
-const testoFase = (r: Spostamento) => {
+export const testoFase = (r: Spostamento) => {
   if (r.fase !== 'attesa') return FASI[r.fase]
   const minuti = Math.ceil((r.dal - Date.now()) / 60_000)
   return r.inCorso ? 'Copia sul NAS in corso' : minuti > 0 && !r.errore ? `Si sposta sul NAS tra ${minuti === 1 ? 'un minuto' : `${minuti} minuti`}` : FASI.attesa

@@ -235,3 +235,23 @@ test('file con più episodi: visto una volta li segna tutti, e si sposta intero'
   await t.chiama('POST', '/archivio/scansiona')
   assert.deepEqual((await t.file()).sort(), ['archivio 1', 'archivio 2', 'locale 3'])
 })
+
+test('spostamenti: elenco unico di tutte le serie, con quello in corso e quelli finiti da poco', async () => {
+  const t = await prepara(PC, [])
+  const tutti = async () => (await t.chiama('GET', '/spostamenti')).righe
+  assert.deepEqual(await tutti(), [])
+  t.db.prepare("INSERT INTO anime (id, anilist_id, titolo, aggiornato_il) VALUES (2, 2, 'Beta', 0)").run()
+  const ins = t.db.prepare('INSERT INTO spostamento (anime_id, episodio, fase, dal, errore, fermo, fatto_il) VALUES (?,?,?,?,?,?,?)')
+  ins.run(2, 5, 'attesa', 0, 'Il file non c\'è più', 1, null)
+  ins.run(2, 4, 'fatto', 0, null, 0, Date.now() - 13 * 3_600_000)
+  ins.run(2, 3, 'annullato', 0, null, 0, null)
+  modificaVisione(t.db, t.visione, { episodio: 2 })
+  const vero = discoDiretto(t.radici)
+  let durante: any[] = []
+  t.guasti.copia = async (...a) => { if (!durante.length) durante = await tutti(); return vero.copia(...a) }
+  await t.chiama('PUT', '/anime/1/archivia', { ...scelta, auto: false, sposta: true })
+  await t.spostamenti.lavora()
+  const breve = (r: any) => [r.animeId, r.titolo, r.episodio, r.fase, r.inCorso, r.fermo]
+  assert.deepEqual(durante.map(breve), [[2, 'Beta', 5, 'attesa', false, true], [1, 'Alfa', 1, 'attesa', true, false], [1, 'Alfa', 2, 'attesa', false, false]])
+  assert.deepEqual((await tutti()).map(breve), [[2, 'Beta', 5, 'attesa', false, true], [1, 'Alfa', 1, 'fatto', false, false], [1, 'Alfa', 2, 'fatto', false, false]])
+})

@@ -339,6 +339,12 @@ export function creaArchiviazione(db: DB, disco: Disco, { pausa = PAUSA } = {}) 
       const righe = db.prepare(`SELECT * FROM spostamento WHERE anime_id = ? AND (${ATTIVE} OR fase = 'fatto' AND fatto_il > ?) ORDER BY episodio`).all(animeId, Date.now() - RECENTE) as unknown as Riga[]
       return { auto: destinazione(animeId)?.auto ?? false, righe: righe.map(mostra) }
     },
+    /** Per la finestra dei file: tutte le serie insieme, nell'ordine della coda. */
+    tutti() {
+      const righe = db.prepare(`SELECT s.*, ${TITOLO} AS titolo FROM spostamento s JOIN anime a ON a.id = s.anime_id
+        WHERE ${ATTIVE} OR fase = 'fatto' AND fatto_il > ? ORDER BY s.id`).all(Date.now() - RECENTE) as unknown as (Riga & { titolo: string })[]
+      return righe.map((r) => ({ ...mostra(r), animeId: r.anime_id, titolo: r.titolo }))
+    },
     anteprima(animeId: number, q: { cartella?: string; serie?: string; etichette?: boolean }) {
       const a = leggiAnime(db, animeId)
       const note = cartelle(db)

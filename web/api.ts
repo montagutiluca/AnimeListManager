@@ -103,6 +103,7 @@ export interface Spostamento {
   id: number; episodio: number; fase: 'attesa' | 'cestino' | 'fatto' | 'riporta' | 'elimina'; fermo: boolean; inCorso: boolean; dal: number
   errore: string | null; nome: string | null; dove: string | null; annullabile: boolean
 }
+export interface SpostamentoSerie extends Spostamento { animeId: number; titolo: string }
 /** Ultimo episodio spostato da solo. */
 export interface Spostato { id: number; il: number; animeId: number; episodio: number; titolo: string }
 export interface Amico { id: number; nome: string }

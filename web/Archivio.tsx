@@ -1,6 +1,7 @@
 import { useDeferredValue, useEffect, useState } from 'react'
 import { STATI, chiama, infoBreve, nomeLuogo, tempo, type Luogo, type Stato, type Trovato, type Visione } from './api.ts'
 import { Finestra, useAzione } from './Pannelli.tsx'
+import { SpostamentiNas } from './SpostamentiNas.tsx'
 import { FileSingoli } from './FileSingoli.tsx'
 import { Romaji } from './Icone.tsx'
 
@@ -125,6 +126,7 @@ export function Archivio({ visioni, chiudi, carica, conAltri }: { conAltri: bool
         </div>
         <button disabled={occupato} onClick={() => esegui(async () => mostra(await chiama<Dati>('POST', '/archivio/scansiona')))}>Rileggi le cartelle</button>
       </div>
+      <SpostamentiNas carica={carica} />
       {errore}
       {occupato && <p role="status">{dati ? 'Un momento…' : 'Leggo l\'elenco dei file…'}</p>}
       {spostati.length > 0 && <p className="riuscito" role="status">{spostati.length === 1 ? 'Spostato' : `${spostati.length} spostati`} in Altri video, tra i file da abbinare. <button className="collegamento" disabled={occupato} onClick={() => nonAnime(spostati, false)}>Annulla</button></p>}

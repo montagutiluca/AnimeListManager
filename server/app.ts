@@ -367,6 +367,7 @@ export function creaApp(db: DB, o: { dist: string; hostAmmessi: string[]; radici
     },
   }, async (r) => archiviazione.imposta(r.params.id, r.body))
 
+  app.get('/api/spostamenti', async () => ({ righe: archiviazione.tutti() }))
   for (const azione of ['annulla', 'riprova', 'lascia'] as const) {
     app.post<Id>(`/api/spostamenti/:id/${azione}`, { schema: { params } }, async (r) => {
       archiviazione[azione](r.params.id)
