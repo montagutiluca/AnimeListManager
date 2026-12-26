@@ -4,6 +4,8 @@ import { Finestra, useAzione } from './Pannelli.tsx'
 
 interface Dati {
   cartella: string; serie: string; etichette: boolean; confermata: boolean; auto: boolean; esiste: boolean; cartelle: string[]; radice: string
+  /** Le stagioni già sul NAS da mettere in ordine insieme a questa. */
+  riordino: { cartella: string; file: number } | null
   file: { id: number; episodio: number; attuale: string; nuovo: string; blocco: string | null; visto: boolean }[]
 }
 const quanti = (n: number) => (n === 1 ? '1 episodio' : `${n} episodi`)
@@ -16,6 +18,7 @@ export function Archivia({ animeId, titolo, chiudi, carica }: { animeId: number;
   const [etichette, setEtichette] = useState(false)
   const [auto, setAuto] = useState(true)
   const [nonVisti, setNonVisti] = useState(false)
+  const [riordina, setRiordina] = useState(true)
   const { errore, occupato, esegui } = useAzione(carica)
 
   const leggi = async (q: Record<string, string> = {}) => {
@@ -29,7 +32,8 @@ export function Archivia({ animeId, titolo, chiudi, carica }: { animeId: number;
   }, [])
   const prova = (e = etichette) => esegui(() => leggi({ cartella, serie, etichette: String(e) }))
   const salva = (sposta: boolean) => esegui(async () => {
-    await chiama('PUT', `/anime/${animeId}/archivia`, { cartella, serie, etichette, auto, sposta, nonVisti })
+    const r = await chiama<{ errori: { nome: string; motivo: string }[] }>('PUT', `/anime/${animeId}/archivia`, { cartella, serie, etichette, auto, sposta, nonVisti, riordina: riordina && dati?.riordino != null })
+    if (r.errori.length) throw new Error(`Salvato, ma ${r.errori.length === 1 ? 'un file del NAS è rimasto' : `${r.errori.length} file del NAS sono rimasti`} al posto di prima. ${r.errori[0].nome}: ${r.errori[0].motivo}`)
     chiudi()
   })
   const cambiata = dati !== null && cartella.trim() !== dati.cartella
@@ -70,6 +74,13 @@ export function Archivia({ animeId, titolo, chiudi, carica }: { animeId: number;
           <label className="in-linea">
             <input type="checkbox" checked={nonVisti} disabled={occupato} onChange={(e) => setNonVisti(e.target.checked)} />
             Sposta anche gli episodi non ancora visti ({daVedere}), per guardarli da fuori casa
+          </label>
+        )}
+        {dati.riordino && (
+          <label className="in-linea">
+            <input type="checkbox" checked={riordina} disabled={occupato} onChange={(e) => setRiordina(e.target.checked)} />
+            <span>Metti in ordine anche {dati.riordino.file === 1 ? 'il file' : `i ${dati.riordino.file} file`} della serie già sul NAS: ogni stagione nella sua cartella, con nomi come 1x01
+              <small className="tenue">Per vedere prima i nomi nuovi: File → Riordina le cartelle. Da lì si può anche annullare.</small></span>
           </label>
         )}
         <label className="in-linea">

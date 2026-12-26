@@ -6,7 +6,8 @@ import type { Disco, Luogo } from './disco.ts'
 import { ErroreDati } from './errori.ts'
 import { COMPAGNO, dividiTitolo, leggiPercorso, pezziNome, VIDEO } from './nomi.ts'
 import { coppie, pulito } from './rinomina.ts'
-import { serieDi } from './serie.ts'
+import { creaRiordino, FILM_E_OAV, nomeStagione, postoNuovo, postoPer, radiceDi, type Riordino } from './riordino.ts'
+import { catene, serieDi } from './serie.ts'
 import { leggiStagioni, stagioneDi } from './stagioniVideo.ts'
 import { TITOLO } from './titoli.ts'
 import type { Copia } from './trasferimento.ts'
@@ -63,10 +64,47 @@ function cartellaStagione(db: DB, animeId: number, cartella: string, stagione: n
   if (!s || s.length < 2 || stagione === undefined) return ''
   const note = cartelle(db).filter((c) => dirname(c) === cartella && DI_STAGIONE.test(basename(c))).map((c) => basename(c))
   return note.find((c) => Number(DI_STAGIONE.exec(c)![1]) === stagione)
-    ?? (note[0] ?? 'Serie 01').replace(/\d+$/, (n) => String(stagione).padStart(n.length, '0'))
+    ?? (note[0] ?? 'Stagione 01').replace(/\d+$/, (n) => String(stagione).padStart(n.length, '0'))
 }
 
-function proponiCartella(db: DB, animeId: number, a: AnimeInfo, note: string[]): string {
+interface Proposta { cartella: string; /** Come si chiamano i file lì dentro. */ nomi?: { serie: string; stagione: number | null; scarto: number }; /** File già sul NAS da mettere in ordine insieme. */ riordino?: { cartella: string; file: number } }
+
+/** Secondo la regola: "Stagione 02", oppure "Film e OAV". Null se la cartella della serie non c'è ancora, o se va decisa a mano. */
+function secondoRegola(db: DB, disco: Disco, animeId: number): Proposta | null {
+  const suo = cartellaDi(db, animeId)
+  const p = suo ?? serieDi(db, animeId).map((x) => (x.animeId === null || x.animeId === animeId ? undefined : cartellaDi(db, x.animeId))).find(Boolean)
+  const radice = p && radiceDi(p)
+  const posto = radice ? postoPer(db, disco, animeId, radice) : null
+  if (!radice || !posto) return null
+  // Chi ha già i suoi file da qualche parte ci resta, a meno che non si riordini tutto.
+  const daRiordinare = posto.stato === 'cartelle' && posto.stagione !== null
+  if (suo && !daRiordinare) return null
+  return { cartella: posto.cartella, ...(posto.serie && { nomi: { serie: posto.serie, stagione: posto.stagione, scarto: posto.scarto } }), ...(daRiordinare && { riordino: { cartella: radice, file: posto.file } }) }
+}
+
+function proponiCartella(db: DB, disco: Disco, animeId: number, a: AnimeInfo, note: string[]): Proposta {
+  const regola = secondoRegola(db, disco, animeId)
+  if (regola) return regola
+  const cartella = cartellaVicina(db, animeId, a)
+  if (cartella) return { cartella }
+  // Serie nuova: la cartella delle lettere giuste. I titoli che iniziano con un numero stanno nella prima.
+  const lettere = note.filter((c) => /^[A-Z]-[A-Z]$/.test(c)).sort()
+  const s = nuovaConStagioni(db, animeId, a)
+  const nome = pulito(s?.serie ?? a.titolo).replace(/^[.@$]+/, '').replace(/[. ]+$/, '')
+  const l = nome.normalize('NFD').replace(/[^a-z]/gi, ' ')[0]?.toUpperCase() ?? ' '
+  const radice = join(lettere.find((c) => l >= c[0] && l <= c[2]) ?? lettere[0] ?? '', nome)
+  return s ? { cartella: join(radice, nomeStagione(s.stagione)), nomi: { ...s, serie: nome } } : { cartella: radice }
+}
+
+/** Serie ancora senza cartella, ma con più stagioni nella lista: si parte subito con quella giusta. */
+function nuovaConStagioni(db: DB, animeId: number, a: AnimeInfo): { serie: string; stagione: number; scarto: number } | null {
+  if (!['TV', 'TV_SHORT', 'ONA'].includes(a.formato ?? '') || a.episodi === 1) return null
+  const { anilist_id } = db.prepare('SELECT anilist_id FROM anime WHERE id = ?').get(animeId) as { anilist_id: number }
+  if (anilist_id < 0) return null
+  return postoNuovo(db, catene(db)(anilist_id), animeId)
+}
+
+function cartellaVicina(db: DB, animeId: number, a: AnimeInfo): string | null {
   const sua = cartellaDi(db, animeId)
   // Le serie che non sono anime hanno una cartella sola, con dentro le stagioni.
   if (sua) return leggiStagioni(db, animeId).has(animeId) && DI_STAGIONE.test(basename(dirname(sua))) ? dirname(dirname(sua)) : dirname(sua)
@@ -80,19 +118,15 @@ function proponiCartella(db: DB, animeId: number, a: AnimeInfo, note: string[]):
     if (!p || p.split(sep).length < 3) continue
     const c = dirname(p)
     const radice = c.split(sep).slice(0, 2).join(sep)
-    if (film) return join(radice, 'Film')
+    if (film) return join(radice, FILM_E_OAV)
     const stagione = Math.max(...[a.titolo, a.originale, a.romaji, a.inglese].filter(Boolean).map((t) => dividiTitolo(t!).stagione))
     const m = /^((?:Serie|Stagione|Season) )?(0*)(\d+)( - .+)?$/i.exec(c === radice ? '' : basename(c))
     const n = stagione > 1 ? stagione : m && serie.indexOf(x) < io ? Number(m[3]) + 1 : null
     if (n === null) return join(radice, pulito(a.titolo))
     const largo = m ? (m[2] + m[3]).length : 2
-    return join(m ? dirname(c) : radice, `${m ? m[1] ?? '' : 'Serie '}${String(n).padStart(largo, '0')}${m?.[4] && !m[1] ? ` - ${pulito(a.titolo)}` : ''}`)
+    return join(m ? dirname(c) : radice, `${m ? m[1] ?? '' : 'Stagione '}${String(n).padStart(largo, '0')}${m?.[4] && !m[1] ? ` - ${pulito(a.titolo)}` : ''}`)
   }
-  // Serie nuova: la cartella delle lettere giuste. I titoli che iniziano con un numero stanno nella prima.
-  const lettere = note.filter((c) => /^[A-Z]-[A-Z]$/.test(c)).sort()
-  const nome = pulito(a.titolo).replace(/^[.@$]+/, '').replace(/[. ]+$/, '')
-  const l = nome.normalize('NFD').replace(/[^a-z]/gi, ' ')[0]?.toUpperCase() ?? ' '
-  return join(lettere.find((c) => l >= c[0] && l <= c[2]) ?? lettere[0] ?? '', nome)
+  return null
 }
 
 /** Percorso scritto a mano: si controlla, e se la cartella esiste si usa il suo nome esatto. */
@@ -123,14 +157,22 @@ function stile(db: DB, animeId: number, cartella: string) {
   return null
 }
 
-function pianifica(db: DB, disco: Disco, animeId: number, a: AnimeInfo, f: FileAnime, d: Pick<Destinazione, 'cartella' | 'serie' | 'etichette'>): { nome: string; sotto: string; blocco: string | null } {
+/** Primo file di una stagione in una cartella ancora vuota: "Serie - 2x01". */
+function nomiPer(db: DB, disco: Disco, animeId: number, cartella: string) {
+  if (!/^Stagione \d\d$/.test(basename(cartella))) return null
+  const p = proponiCartella(db, disco, animeId, leggiAnime(db, animeId), cartelle(db))
+  if (!p.nomi || p.nomi.stagione === null || basename(cartella) !== nomeStagione(p.nomi.stagione)) return null
+  return { ...p.nomi, cifre: 2 }
+}
+
+function pianifica(db: DB, disco: Disco, animeId: number, a: AnimeInfo, f: FileAnime, d: Pick<Destinazione, 'cartella' | 'serie' | 'etichette'>, nuovi = () => nomiPer(db, disco, animeId, d.cartella)): { nome: string; sotto: string; blocco: string | null } {
   const file = basename(f.percorso)
   const p = pezziNome(file)
   const stagioni = leggiStagioni(db, animeId).get(animeId) ?? []
   const sua = stagioneDi(stagioni, f.da)
   const sotto = cartellaStagione(db, animeId, d.cartella, sua?.numero)
   const trovato = stile(db, animeId, join(d.cartella, sotto))
-  const s = sua ? { serie: trovato?.serie, stagione: sua.numero, cifre: trovato?.cifre ?? 2, scarto: 1 - sua.primo } : trovato
+  const s = sua ? { serie: trovato?.serie, stagione: sua.numero, cifre: trovato?.cifre ?? 2, scarto: 1 - sua.primo } : trovato ?? nuovi()
   const serie = (pulito(d.serie) || s?.serie || pulito(a.titolo)).replace(/[\s-]+$/, '')
   const coda = d.etichette && p ? p.etichette.map((e) => ` [${e}]`).join('') : ''
   let inizio = serie, titolo = ''
@@ -185,7 +227,7 @@ function riscrivi(db: DB, animeId: number, episodio: number, da: { luogo: Luogo;
 
 const ATTIVE = "fase IN ('attesa','cestino','riporta','elimina')"
 
-export function creaArchiviazione(db: DB, disco: Disco, { pausa = PAUSA } = {}) {
+export function creaArchiviazione(db: DB, disco: Disco, { pausa = PAUSA, riordino = creaRiordino(db, disco) }: { pausa?: number; riordino?: Riordino } = {}) {
   let inCorso: number | null = null
   let giro: Promise<void> | null = null
   let ancora = false
@@ -349,19 +391,24 @@ export function creaArchiviazione(db: DB, disco: Disco, { pausa = PAUSA } = {}) 
       const a = leggiAnime(db, animeId)
       const note = cartelle(db)
       const d = destinazione(animeId)
-      const cartella = q.cartella?.trim() ? validaCartella(q.cartella, note) : d?.cartella ?? proponiCartella(db, animeId, a, note)
+      const proposta = proponiCartella(db, disco, animeId, a, note)
+      const cartella = q.cartella?.trim() ? validaCartella(q.cartella, note) : d?.cartella ?? proposta.cartella
       const scelta = { cartella, serie: q.serie ?? d?.serie ?? '', etichette: q.etichette ?? d?.etichette ?? false }
       const fino = vistoFino(db, animeId)
+      const nomi = nomiPer(db, disco, animeId, cartella)
       return {
         ...scelta, confermata: Boolean(d), auto: d?.auto ?? false, esiste: note.includes(cartella), cartelle: note, radice: disco.percorsi.archivio,
+        riordino: proposta.riordino ?? null,
         file: locali(animeId).map((f) => {
-          const { nome, sotto, blocco } = pianifica(db, disco, animeId, a, f, scelta)
+          const { nome, sotto, blocco } = pianifica(db, disco, animeId, a, f, scelta, () => nomi)
           return { id: f.id, episodio: f.episodio, attuale: basename(f.percorso), nuovo: join(sotto, nome + extname(f.percorso)), blocco, visto: f.fino <= fino }
         }),
       }
     },
-    imposta(animeId: number, d: Destinazione & { sposta: boolean; nonVisti?: boolean }) {
+    async imposta(animeId: number, d: Destinazione & { sposta: boolean; nonVisti?: boolean; riordina?: boolean }) {
       const a = leggiAnime(db, animeId)
+      const da = d.riordina ? proponiCartella(db, disco, animeId, a, cartelle(db)).riordino : undefined
+      const errori = da ? (await riordino.riordina(da.cartella, { serie: d.serie })).errori : []
       const cartella = validaCartella(d.cartella, cartelle(db))
       const serie = pulito(d.serie)
       db.prepare(`INSERT INTO destinazione (anime_id, cartella, serie, etichette, auto) VALUES (?,?,?,?,?)
@@ -370,15 +417,16 @@ export function creaArchiviazione(db: DB, disco: Disco, { pausa = PAUSA } = {}) 
       let messi = 0
       if (d.sposta) {
         const fino = vistoFino(db, animeId)
+        const nomi = nomiPer(db, disco, animeId, cartella)
         for (const f of locali(animeId)) {
           const visto = f.fino <= fino
-          if (!visto && !d.nonVisti || pianifica(db, disco, animeId, a, f, { ...d, cartella, serie }).blocco) continue
+          if (!visto && !d.nonVisti || pianifica(db, disco, animeId, a, f, { ...d, cartella, serie }, () => nomi).blocco) continue
           metti(animeId, f.episodio, null, Date.now(), !visto)
           messi++
         }
         void lavora()
       }
-      return { messi }
+      return { messi, errori }
     },
     annulla(id: number) {
       const r = riga(id)

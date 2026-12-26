@@ -1,5 +1,5 @@
 import { DatabaseSync, backup } from 'node:sqlite'
-import { mkdirSync, readdirSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { leggiPercorso } from './nomi.ts'
 
@@ -168,6 +168,14 @@ CREATE TABLE IF NOT EXISTS rinomina (
   annullata INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS rinomina_anime ON rinomina(anime_id, lotto);
+-- Riordini delle cartelle: i file stanno in rinomina, con lo stesso lotto. destinazioni: com'erano prima, per annullare.
+CREATE TABLE IF NOT EXISTS riordino (
+  lotto INTEGER PRIMARY KEY,
+  cartella TEXT NOT NULL,
+  fatto_il INTEGER NOT NULL,
+  destinazioni TEXT NOT NULL DEFAULT '[]',
+  annullato INTEGER NOT NULL DEFAULT 0
+);
 -- Titoli italiani degli episodi incollati dall'utente: hanno la precedenza su quelli di TMDB.
 CREATE TABLE IF NOT EXISTS titolo_episodio (
   anime_id INTEGER NOT NULL REFERENCES anime(id) ON DELETE CASCADE,
@@ -427,6 +435,16 @@ export function transazione<T>(db: DB, fn: () => T): T {
     db.exec('ROLLBACK')
     throw e
   }
+}
+
+/** Prima di spostare molti file: la lista com'era all'inizio di quel giorno. Conserva le ultime 5. */
+export async function copiaPrimaDelRiordino(db: DB, cartella: string) {
+  mkdirSync(cartella, { recursive: true })
+  const file = join(cartella, `prima-del-riordino-${new Date().toISOString().slice(0, 10)}.db`)
+  if (existsSync(file)) return
+  await backup(db, file)
+  const copie = readdirSync(cartella).filter((f) => /^prima-del-riordino-\d{4}-\d\d-\d\d\.db$/.test(f)).sort()
+  for (const vecchia of copie.slice(0, -5)) rmSync(join(cartella, vecchia))
 }
 
 /** Una copia per giorno, aggiornata a ogni passaggio; conserva le ultime 14. */

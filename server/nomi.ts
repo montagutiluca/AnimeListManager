@@ -32,7 +32,7 @@ export function dividiTitolo(titolo: string): { base: string; stagione: number; 
     [/[\s:,-]*\b(\d)(?:st|nd|rd|th)\s+season\b/i, (m) => Number(m[1])],
     [/[\s:,-]*\b(?:stagione|season)\s*0*(\d{1,2})\b/i, (m) => Number(m[1])],
     [/\s(II|III|IV|V|VI)$/, (m) => ROMANI[m[1]]],
-    [/(?<!\bNo\.?\s?|\d|\blevel\s?|\blvl\s?)\s?([2-9])$/i, (m) => Number(m[1])],
+    [/(?<!\bNo\.?\s?|\d|\/|\blevel\s?|\blvl\s?)\s?([2-9])$/i, (m) => Number(m[1])],
   ]
   for (const [re, n] of segni) {
     const m = re.exec(base)
@@ -104,6 +104,9 @@ export function pezziNome(file: string) {
     prima: file.slice(0, t.fine).slice(0, -t.cifre!.length).replace(/\s+$/, ' ').replace(/\d+x$/, ''),
     serie: pulisci(t.nome), stagione: t.stagione ?? null, cifre: t.cifre!, etichette,
     titolo: /\p{L}{2}/u.test(titolo) ? titolo : '',
+    /** Il titolo com'è scritto, con tutti i suoi segni: "3-400", "-Creed-", "Re_Born…". */
+    scritto: (/ /.test(file) && resto === s.slice(Math.max(t.fine!, fine)) ? file.slice(Math.max(t.fine!, fine), s.length) : resto)
+      .replace(/[([]\s*[)\]]/g, ' ').replace(/^[a-c](?=\s*-)/, '').replace(/^[\s._-]+/, '').replace(/\s+/g, ' ').trim(),
     intermedio: /^\.\d/.test(s.slice(t.fine)),
     fino,
     doppio: fino > t.episodio || new RegExp(`^[\\s\\])]*[-+&_e,][\\s[(]*0*${t.episodio + 1}(?!\\d)`, 'i').test(s.slice(t.fine)),

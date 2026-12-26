@@ -31,6 +31,8 @@ const TRACCIATI = {
   grafico: 'M4 20h16M7 20v-7M12 20V5M17 20v-10',
   campana: 'M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 21h4',
   freccia: 'M6 9l6 6 6-6',
+  avanti: 'M9 6l6 6-6 6',
+  indietro: 'M15 6l-6 6 6 6',
   seleziona: 'M4 4h16v16H4zM8 12l3 3 5-6',
   spunta: 'M5 12.5l4.5 4.5L19 7.5',
   casa: 'M4 11l8-7 8 7M6 9.5V20h12V9.5M10 20v-6h4v6',

@@ -25,6 +25,7 @@ import { TIPI, cartelleAltri, creaAltri, elencoOpere, type Altri, type Scelta, t
 import { creaTesti, impostaSinossi, impostaTmdb, testiDi, type Testo } from './tmdb.ts'
 import { ignoraMancante, leggiMancanti, serieDi } from './serie.ts'
 import { annullaRinomina, anteprima, rinomina } from './rinomina.ts'
+import { creaRiordino, type Scelte } from './riordino.ts'
 import { impostaTitoliEpisodi, titoliIncollati } from './titoliEpisodi.ts'
 import { impostaTitolo } from './titoli.ts'
 import { eliminaLink, leggiLink, leggiSiti, salvaLink } from './siti.ts'
@@ -53,7 +54,7 @@ type Id = { Params: { id: number } }
 /** Script e dati solo da qui; le copertine arrivano da AniList e TMDB. */
 const POLITICA = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 
-export function creaApp(db: DB, o: { dist: string; hostAmmessi: string[]; radici?: Radici; disco?: Disco; ponte?: Ponte; cerca?: CercaPerId; avvia?: Avvia; dopoAggiunta?: (animeId: number) => Promise<unknown>; testi?: Testo; altri?: Altri; accesso?: Accesso; uscite?: Uscite; riproduzione?: Riproduzione; archiviazione?: Archiviazione; sincro?: Sincro; elenco?: Elenco; proxy?: string; hostHttps?: string; ospiti?: boolean }) {
+export function creaApp(db: DB, o: { dist: string; hostAmmessi: string[]; radici?: Radici; disco?: Disco; ponte?: Ponte; cerca?: CercaPerId; avvia?: Avvia; dopoAggiunta?: (animeId: number) => Promise<unknown>; testi?: Testo; altri?: Altri; accesso?: Accesso; uscite?: Uscite; riproduzione?: Riproduzione; archiviazione?: Archiviazione; sincro?: Sincro; elenco?: Elenco; proxy?: string; hostHttps?: string; ospiti?: boolean; primaDiRiordinare?: () => Promise<unknown> }) {
   const cerca = o.cerca ?? cercaPerId
   const testi = o.testi ?? creaTesti(db, { cerca })
   const altri = o.altri ?? creaAltri(db, { cerca })
@@ -62,7 +63,8 @@ export function creaApp(db: DB, o: { dist: string; hostAmmessi: string[]; radici
   const ammessi = new Set(o.hostAmmessi)
   if (o.hostHttps) ammessi.add(o.hostHttps)
   const disco = o.disco ?? discoDiretto(o.radici!, o.avvia, async (s) => riproduzione.registra(s))
-  const archiviazione = o.archiviazione ?? creaArchiviazione(db, disco)
+  const riordino = creaRiordino(db, disco, o.primaDiRiordinare)
+  const archiviazione = o.archiviazione ?? creaArchiviazione(db, disco, { riordino })
   const app = Fastify({ bodyLimit: 20 * 1024 * 1024, trustProxy: o.proxy ?? false })
 
   // Anche con la password, rifiuta le richieste provenienti da altri siti aperti nel browser.
@@ -350,6 +352,20 @@ export function creaApp(db: DB, o: { dist: string; hostAmmessi: string[]; radici
 
   app.post<Id>('/api/rinomina/:id/annulla', { schema: { params } }, async (r) => annullaRinomina(db, disco, r.params.id))
 
+  const riordinabile = {
+    body: {
+      type: 'object', required: ['cartella'],
+      properties: {
+        cartella: { type: 'string', minLength: 1, maxLength: 300 }, serie: { type: 'string', maxLength: 150 }, etichette: { type: 'boolean' }, firma: { type: 'string', maxLength: 64 },
+        voci: { type: 'object', maxProperties: 500, propertyNames: { pattern: '^\\d+$' }, additionalProperties: { anyOf: [{ type: 'integer', minimum: 1, maximum: 99 }, { type: 'string', enum: ['extra', 'fermo'] }] } },
+      },
+    },
+  }
+  app.get('/api/riordino', async () => riordino.elenco())
+  app.post<{ Body: Scelte & { cartella: string } }>('/api/riordino/anteprima', { schema: riordinabile }, async (r) => riordino.anteprima(r.body.cartella, r.body))
+  app.post<{ Body: Scelte & { cartella: string; firma?: string } }>('/api/riordino', { schema: { body: { ...riordinabile.body, required: ['cartella', 'firma'] } } }, async (r) => riordino.riordina(r.body.cartella, r.body))
+  app.post<Id>('/api/riordino/:id/annulla', { schema: { params } }, async (r) => riordino.annulla(r.params.id))
+
   app.get<Id & { Querystring: { cartella?: string; serie?: string; etichette?: boolean } }>('/api/anime/:id/archivia', {
     schema: {
       params,
@@ -357,12 +373,12 @@ export function creaApp(db: DB, o: { dist: string; hostAmmessi: string[]; radici
     },
   }, async (r) => archiviazione.anteprima(r.params.id, r.query))
 
-  app.put<Id & { Body: Destinazione & { sposta: boolean; nonVisti?: boolean } }>('/api/anime/:id/archivia', {
+  app.put<Id & { Body: Destinazione & { sposta: boolean; nonVisti?: boolean; riordina?: boolean } }>('/api/anime/:id/archivia', {
     schema: {
       params,
       body: {
         type: 'object', required: ['cartella', 'serie', 'etichette', 'auto', 'sposta'],
-        properties: { cartella: { type: 'string', maxLength: 300 }, serie: { type: 'string', maxLength: 150 }, etichette: { type: 'boolean' }, auto: { type: 'boolean' }, sposta: { type: 'boolean' }, nonVisti: { type: 'boolean' } },
+        properties: { cartella: { type: 'string', maxLength: 300 }, serie: { type: 'string', maxLength: 150 }, etichette: { type: 'boolean' }, auto: { type: 'boolean' }, sposta: { type: 'boolean' }, nonVisti: { type: 'boolean' }, riordina: { type: 'boolean' } },
       },
     },
   }, async (r) => archiviazione.imposta(r.params.id, r.body))

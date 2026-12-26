@@ -74,6 +74,7 @@ export function creaPonte(percorso: string) {
         : (await chiedi<string[]>({ tipo: 'leggi', luogo: l }, 60).catch((e) => { throw collegato() ? e : new Error(PC_ASSENTE) })).map(daPc),
       cartella: (l, p) => l === 'archivio' ? qui.cartella(l, p) : chiedi({ tipo: 'cartella', luogo: l, percorso: p }),
       sposta: (l, da, a) => l === 'archivio' ? qui.sposta(l, da, a) : chiedi({ tipo: 'sposta', luogo: l, percorso: da, a }, 30),
+      togliVuota: (p) => qui.togliVuota!(p),
       // Un aiutante non aggiornato apre il video, ma non lo segue.
       apri: async (l, p, come, segui) => (await chiedi<{ seguito?: boolean } | null>({ tipo: 'apri', luogo: l, percorso: p, come, segui }))?.seguito === true,
       // Copie lunghe: un film può richiedere parecchi minuti.

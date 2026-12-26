@@ -2,6 +2,7 @@ import { useDeferredValue, useEffect, useState } from 'react'
 import { STATI, chiama, infoBreve, nomeLuogo, tempo, type Luogo, type Stato, type Trovato, type Visione } from './api.ts'
 import { Finestra, useAzione } from './Pannelli.tsx'
 import { SpostamentiNas } from './SpostamentiNas.tsx'
+import { Riordina } from './Riordina.tsx'
 import { FileSingoli } from './FileSingoli.tsx'
 import { Romaji } from './Icone.tsx'
 
@@ -40,6 +41,7 @@ export function Archivio({ visioni, chiudi, carica, conAltri }: { conAltri: bool
   const abbina = (scelte: { gruppo: string; animeId: number | null }[]) =>
     esegui(async () => mostra(await chiama<Dati>('PUT', '/archivio/abbinamenti', { scelte })))
   const [giro, setGiro] = useState(0)
+  const [riordina, setRiordina] = useState(false)
   const [fileScelto, setFileScelto] = useState<number | null>(null)
   const collegaFile = async (file: number, animeId: number | null) => {
     await chiama('PUT', `/file/${file}/anime`, { animeId, episodio: null })
@@ -125,7 +127,9 @@ export function Archivio({ visioni, chiudi, carica, conAltri }: { conAltri: bool
           ))}
         </div>
         <button disabled={occupato} onClick={() => esegui(async () => mostra(await chiama<Dati>('POST', '/archivio/scansiona')))}>Rileggi le cartelle</button>
+        <button disabled={occupato} onClick={() => setRiordina(true)}>Riordina le cartelle…</button>
       </div>
+      {riordina && <Riordina carica={carica} chiudi={() => { setRiordina(false); void esegui(async () => mostra(await chiama<Dati>('GET', '/archivio'))) }} />}
       <SpostamentiNas carica={carica} />
       {errore}
       {occupato && <p role="status">{dati ? 'Un momento…' : 'Leggo l\'elenco dei file…'}</p>}

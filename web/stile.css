@@ -713,3 +713,17 @@ dialog.lettore[open] { display: grid; align-content: start; gap: 12px; padding-b
 .menu-lingue .menu label:hover { background: var(--piano2); }
 .intestazione .etichette { justify-content: flex-start; max-width: none; margin-top: 4px; }
 @media (min-width: 900px) { .filtri select { max-width: 150px; text-overflow: ellipsis; } }
+/* Riordino delle cartelle. */
+.contenuto .riordino li { padding: 0; }
+.scelte-riordino ~ details .nomi-nuovi { max-height: none; }
+.riordino button { width: 100%; min-height: 56px; padding: 8px 4px; border-color: transparent; background: none; justify-content: flex-start; text-align: left; white-space: normal; font-weight: 400; }
+.riordino button:hover:not(:disabled) { background: var(--piano2); }
+.riordino button > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.riordino button small { color: var(--tenue); }
+.riordino button > small { flex: none; font-variant-numeric: tabular-nums; }
+.scelte-riordino[open] { display: grid; gap: 12px; }
+.scelte-riordino .righe li { flex-wrap: wrap; }
+.scelte-riordino .righe li > span { flex: 1 1 220px; overflow-wrap: anywhere; }
+.scelte-riordino select { min-height: 44px; }
+.contenuto h3[tabindex='-1']:focus { outline: none; }
+.in-linea small { display: block; }

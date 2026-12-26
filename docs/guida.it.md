@@ -153,6 +153,22 @@ Per seguire tutti gli spostamenti insieme apri **File**: in cima, **Spostamenti 
 
 ![Spostamento degli episodi visti](screenshots/sposta-sul-nas.webp)
 
+### Riordinare le cartelle del NAS
+
+**File → Riordina le cartelle…** mette tutte le serie nello stesso ordine:
+
+| Serie | Dove vanno i file |
+|---|---|
+| Più stagioni | `Serie/Stagione 02/Serie - 2x01 - Titolo` |
+| Una stagione sola | `Serie/Serie - 01 - Titolo` |
+| Film, OAV e speciali | `Serie/Film e OAV` |
+
+Le parti di una stessa stagione restano insieme e la numerazione prosegue. Si fa una serie alla volta: vedi ogni nome prima e dopo, puoi cambiare il nome della serie, la stagione di ogni voce o lasciare tutto dov'è, e finché non confermi non si sposta niente. Sottotitoli e file di accompagnamento seguono il loro video; collegamenti ed episodi visti restano gli stessi. **Annulla** rimette i file dov'erano.
+
+In **Da decidere** ci sono le serie che l'app non sa ordinare da sola: saghe, cartelle con un nome proprio, serie diverse nella stessa cartella. Controlla la proposta prima di confermare.
+
+Quando arriva la seconda stagione di una serie che ne aveva una sola, **Sposta sul NAS…** propone di mettere in ordine anche la prima: finisce in `Stagione 01`, con i nomi `1x01`. Puoi togliere la spunta.
+
 ## 8. Novità e stagioni mancanti
 
 **Novità** elenca gli episodi usciti negli ultimi 7 giorni per le serie in corso. Conta la lingua che hai scelto nella scheda: con ITA vedi solo i doppiati. Se colleghi il PC, arriva anche una notifica di Windows.

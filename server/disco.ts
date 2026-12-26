@@ -1,8 +1,8 @@
 import './ambiente.ts'
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { readdir, rename } from 'node:fs/promises'
-import { basename, join, sep } from 'node:path'
+import { mkdir, readdir, rename, rmdir } from 'node:fs/promises'
+import { basename, dirname, join, sep } from 'node:path'
 import { ErroreDati } from './errori.ts'
 import { cestina, cestinoDiWindows, concludi, copia, elimina, type Cestino, type Copia } from './trasferimento.ts'
 import { preparaVlc, seguiVlc, type Segnala, type Segui } from './vlc.ts'
@@ -32,7 +32,10 @@ export interface Disco {
   diretto(l: Luogo, percorso: string): string | null
   leggi(l: Luogo, altra?: string): Promise<string[]>
   cartella(l: Luogo, percorso: string): Promise<string[]>
+  /** Rinomina, creando la cartella d'arrivo se manca. */
   sposta(l: Luogo, da: string, a: string): Promise<void>
+  /** Toglie una cartella dell'archivio solo se è rimasta vuota. */
+  togliVuota?(percorso: string): Promise<void>
   /** Con `segui` legge la posizione del video. Risponde se lo sta davvero facendo. */
   apri(l: Luogo, percorso: string, come: 'video' | 'cartella', segui?: Segui): Promise<boolean>
   /** Copia verso l'altro luogo, con un nome provvisorio che `concludi` controlla e rende definitivo. */
@@ -100,8 +103,10 @@ export function discoDiretto(radici: Radici, avvia: Avvia = avviaDavvero, segnal
       presente(l, da)
       // Su Windows rename() sostituirebbe in silenzio un file esistente.
       if (da.toLowerCase() !== a.toLowerCase() && existsSync(join(radici[l], a))) throw new ErroreDati(`Esiste già un file chiamato "${basename(a)}"`, 409)
+      if (dirname(da) !== dirname(a)) await mkdir(dirname(join(radici[l], a)), { recursive: true })
       await rename(join(radici[l], da), join(radici[l], a))
     },
+    async togliVuota(p) { scrivibili(p); if (p && p !== '.') await rmdir(join(radici.archivio, p)).catch(() => {}) },
     async apri(l, p, come, segui) {
       presente(l, p)
       const file = intero(l, p)

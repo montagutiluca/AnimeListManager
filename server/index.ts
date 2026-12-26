@@ -2,7 +2,7 @@ import './ambiente.ts'
 import { mkdirSync, rmSync } from 'node:fs'
 import { join, sep } from 'node:path'
 import { apriAccesso } from './accesso.ts'
-import { apriDb, convertiPercorsi, copiaGiornaliera } from './db.ts'
+import { apriDb, convertiPercorsi, copiaGiornaliera, copiaPrimaDelRiordino } from './db.ts'
 import { aggiornaSchede, cercaPerId, salvaMedia } from './anilist.ts'
 import { creaTesti } from './tmdb.ts'
 import { creaAltri } from './altri.ts'
@@ -17,6 +17,7 @@ import { conUscite, creaUscite, daAvvisare } from './uscite.ts'
 import { leggiLista } from './lista.ts'
 import { creaRiproduzione } from './riproduzione.ts'
 import { creaArchiviazione } from './archiviazione.ts'
+import { creaRiordino } from './riordino.ts'
 import { creaSincro } from './sincro.ts'
 
 const radice = join(import.meta.dirname, '..')
@@ -41,7 +42,8 @@ const ponte = process.platform !== 'win32' || process.env.ALM_NAS === 'si' ? cre
 // Film e telefilm: si vedono e si riproducono, non si toccano mai.
 const altre = leggiAltre(process.env.ALM_ALTRI)
 const disco = ponte?.disco(archivio, altre) ?? discoDiretto({ locale: process.env.ALM_LOCALE ?? RADICI_PC.locale, archivio }, undefined, async (s) => riproduzione.registra(s), undefined, altre)
-const archiviazione = creaArchiviazione(db, disco)
+const primaDiRiordinare = () => copiaPrimaDelRiordino(db, join(dati, 'backup'))
+const archiviazione = creaArchiviazione(db, disco, { riordino: creaRiordino(db, disco, primaDiRiordinare) })
 // Ci scrive VideoOptimizer, che conosce audio, video e lingue dei file.
 const elenco = creaElenco(db, disco, join(dati, 'videooptimizer.csv'), () => scansionaTutto(db, disco))
 
@@ -79,7 +81,7 @@ async function manutenzione() {
   await altri.aggiorna()
 }
 
-await creaApp(db, { dist: join(radice, 'dist'), hostAmmessi, disco, ponte, testi, altri, uscite, riproduzione, archiviazione, sincro, elenco, accesso, proxy: process.env.ALM_PROXY || undefined, hostHttps: process.env.ALM_HOST_HTTPS || undefined, ospiti: process.env.ALM_OSPITI === 'si',
+await creaApp(db, { dist: join(radice, 'dist'), hostAmmessi, disco, ponte, testi, altri, uscite, riproduzione, archiviazione, sincro, elenco, accesso, proxy: process.env.ALM_PROXY || undefined, hostHttps: process.env.ALM_HOST_HTTPS || undefined, ospiti: process.env.ALM_OSPITI === 'si', primaDiRiordinare,
   dopoAggiunta: (id) => {
     void serie()
     return Promise.all([titoli(), testi.uno(id).catch((e) => console.error('Testi italiani non scaricati:', e.message))])

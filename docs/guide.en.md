@@ -156,6 +156,22 @@ To follow every move at once open **File**: at the top, **Spostamenti sul NAS** 
 
 ![Moving watched episodes](screenshots/sposta-sul-nas.webp)
 
+### Tidying the folders on the NAS
+
+**File → Riordina le cartelle…** puts every series in the same order:
+
+| Series | Where the files go |
+|---|---|
+| Several seasons | `Series/Stagione 02/Series - 2x01 - Title` |
+| One season only | `Series/Series - 01 - Title` |
+| Films, OVAs and specials | `Series/Film e OAV` |
+
+Parts of the same season stay together and the numbering continues. You do one series at a time: you see every name before and after, you can change the series name, change the season of each entry or leave it where it is, and nothing moves until you confirm. Subtitles and companion files follow their video; links and watched episodes stay the same. **Annulla** (Undo) puts the files back.
+
+**Da decidere** (To decide) holds the series the app cannot sort by itself: sagas, folders with a name of their own, different series in the same folder. Check the proposal before confirming.
+
+When a second season arrives for a series that had only one, **Sposta sul NAS…** offers to tidy the first one too: it goes into `Stagione 01`, with names like `1x01`. You can untick it.
+
 ## 8. New episodes and missing seasons
 
 **Novità** (news) lists the episodes released in the last 7 days for the series in progress. It follows the language set in the details: with ITA you only see dubbed episodes. If you connect the PC, you also get a Windows notification.

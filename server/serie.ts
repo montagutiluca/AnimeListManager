@@ -7,7 +7,7 @@ const LEGAMI = new Set(['PREQUEL', 'SEQUEL'])
 const DA_SEGNALARE = new Set(['TV', 'TV_SHORT', 'ONA', 'MOVIE'])
 const GIORNO = 86_400_000
 
-interface Nodo {
+export interface Nodo {
   anilistId: number
   /** null se l'anime non è nella lista. */
   animeId: number | null
@@ -46,6 +46,17 @@ function gruppo(nodi: Map<number, Nodo>, da: number): Nodo[] {
   for (const id of visti) for (const l of nodi.get(id)?.legami ?? []) if (nodi.has(l)) visti.add(l)
   const ordine = (n: Nodo) => n.inizio ?? (n.anno ? `${n.anno}-12-31` : '9999')
   return [...visti].map((id) => nodi.get(id)!).sort((a, b) => ordine(a).localeCompare(ordine(b)) || a.anilistId - b.anilistId)
+}
+
+/** Le voci della storia di cui fa parte un anime, in ordine di uscita. Per chi deve guardarne molte insieme. */
+export function catene(db: DB): (anilistId: number) => Nodo[] {
+  const nodi = leggiNodi(db)
+  const fatte = new Map<number, Nodo[]>()
+  return (id) => {
+    if (!nodi.has(id)) return []
+    if (!fatte.has(id)) { const g = gruppo(nodi, id); for (const n of g) fatte.set(n.anilistId, g) }
+    return fatte.get(id)!
+  }
 }
 
 const pubblico = ({ legami: _l, ignorato: _i, inizio: _d, ...n }: Nodo) => n

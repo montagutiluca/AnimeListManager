@@ -114,7 +114,7 @@ export function coppie(file: string, nome: string, vicini: string[]): [string, s
     ...vicini.filter((v) => v !== file && v.startsWith(`${radice}.`) && !VIDEO.test(v)).map((v): [string, string] => [v, nome + v.slice(radice.length)])]
 }
 
-async function leggiVicini(disco: Disco, file: { luogo: Luogo; percorso: string }[]) {
+export async function leggiVicini(disco: Disco, file: { luogo: Luogo; percorso: string }[]) {
   const cartelle = new Map<string, string[]>()
   const chiave = (f: { luogo: Luogo; percorso: string }) => `${f.luogo}|${dirname(f.percorso)}`
   await Promise.all([...new Map(file.map((f) => [chiave(f), f]))].map(async ([c, f]) => {
@@ -123,7 +123,7 @@ async function leggiVicini(disco: Disco, file: { luogo: Luogo; percorso: string 
   return (f: { luogo: Luogo; percorso: string }) => cartelle.get(chiave(f))!
 }
 
-const insolito = (p: ReturnType<typeof pezziNome>) => (p?.intermedio ? 'È un episodio intermedio, per esempio 9.5: scrivi il nome a mano'
+export const insolito = (p: ReturnType<typeof pezziNome>) => (p?.intermedio ? 'È un episodio intermedio, per esempio 9.5: scrivi il nome a mano'
   : p?.doppio && p.fino === Number(p.cifre) ? 'Il file contiene più episodi: scrivi il nome a mano' : null)
 
 interface Riga {
@@ -167,11 +167,12 @@ export async function anteprima(db: DB, disco: Disco, animeId: number, o: { seri
     }]
   })
   const u = db.prepare(`SELECT r.lotto, r.fatta_il AS quando, count(*) AS file FROM rinomina r WHERE r.anime_id = ? AND r.annullata = 0
+    AND r.lotto NOT IN (SELECT lotto FROM riordino) AND EXISTS (SELECT 1 FROM file f WHERE f.luogo = r.luogo AND f.percorso = r.a)
     GROUP BY r.lotto ORDER BY r.lotto DESC LIMIT 1`).get(animeId) as { lotto: number; quando: number; file: number } | undefined
   return { righe, aPosto, incollati: titoliIncollati(db, animeId), ultima: u ?? null }
 }
 
-const motivo = (e: unknown) => {
+export const motivo = (e: unknown) => {
   const c = (e as NodeJS.ErrnoException).code
   if (c === 'EBUSY') return 'Il file è in uso: chiudi il video e riprova'
   if (c === 'EPERM' || c === 'EACCES') return 'Windows non permette di rinominarlo: il file è in uso o la cartella è in sola lettura'
