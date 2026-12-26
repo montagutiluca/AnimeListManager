@@ -235,6 +235,48 @@ test('file singoli: un OAV nella cartella della stagione si collega senza toccar
   assert.deepEqual(await file(1), ['Alpha - OAV 01 - Nuovo nome.mp4=1'])
 })
 
+test('file singoli: l\'episodio arrivato dopo prosegue la numerazione di quello già collegato da solo', async () => {
+  const p = await prepara({ archivio: ['A-D/Alpha/OAV/07 - Altro.mp4', 'A-D/Alpha/OAV/08 - Il Libro (parte 1).mp4'] },
+    [media(1, 'Alpha: Il Libro', 2, { format: 'OVA' }), media(2, 'Alpha OVA', 1, { format: 'OVA' })])
+  for (const [q, i] of [['altro', 1], ['libro', 0]] as const) {
+    const [f] = (await p.chiama('GET', `/file?q=${q}`)).file
+    assert.equal((await p.chiama('PUT', `/file/${f.id}/anime`, { animeId: p.id[i].anime, episodio: null })).episodio, 1)
+  }
+  writeFileSync(join(p.radici.archivio, 'A-D/Alpha/OAV/09 - Il Libro (parte 2).mp4'), '')
+  const [g] = (await p.chiama('POST', '/archivio/scansiona')).gruppi
+  assert.equal(g.episodi, '9')
+  await p.chiama('PUT', '/archivio/abbinamenti', { scelte: [{ gruppo: g.id, animeId: p.id[0].anime }] })
+  const s = await p.chiama('GET', `/anime/${p.id[0].anime}`)
+  assert.deepEqual(s.file.map((f: { nome: string; episodio: number }) => `${f.nome}=${f.episodio}`), ['08 - Il Libro (parte 1).mp4=1', '09 - Il Libro (parte 2).mp4=2'])
+  assert.deepEqual([s.luoghi[0].mancano, s.versioni], [[], []])
+  assert.equal((await p.voce(0)).mancano, null)
+})
+
+test('numerazione unica: i file 13-25 sono la seconda parte, non di nuovo la prima', async () => {
+  const lega = (prima: number | null, dopo: number | null): Partial<Media> => ({ relations: { edges: [
+    ...(prima ? [{ relationType: 'PREQUEL', node: { id: prima, type: 'ANIME', format: 'TV', seasonYear: 2020, title: { romaji: 'x' } } }] : []),
+    ...(dopo ? [{ relationType: 'SEQUEL', node: { id: dopo, type: 'ANIME', format: 'TV', seasonYear: 2021, title: { romaji: 'x' } } }] : []),
+  ] } })
+  const schede = [media(1, 'Spia', 12, lega(null, 2)), media(2, 'Spia Part 2', 13, lega(1, 3)), media(3, 'Spia Season 2', 12, lega(2, null))]
+  const parti = (g: { parti: { titolo: string; da: number; scarto: number }[] }) => g.parti.map((x) => [x.titolo, x.da, x.scarto])
+  const p = await prepara({ archivio: serie('R-Z/Spia/Spia - #.mp4', 12), locale: serie('Spia Part 2/Spia_Ep_#_SUB_ITA.mp4', 13, 13) }, schede)
+  const g = p.gruppi.find((x: { luogo: string }) => x.luogo === 'locale')
+  assert.deepEqual(parti(g), [['Spia Part 2', 13, 12]])
+  const episodi = async () => (await p.chiama('GET', `/anime/${p.id[1].anime}`)).file.map((f: { episodio: number }) => f.episodio)
+  // Confermando la proposta, oppure scegliendo a mano la prima o la seconda parte.
+  for (const i of [1, 0]) {
+    await p.chiama('PUT', '/archivio/abbinamenti', { scelte: [{ gruppo: g.id, animeId: p.id[i].anime }] })
+    assert.deepEqual(await episodi(), Array.from({ length: 13 }, (_, k) => k + 1))
+  }
+  assert.equal((await p.voce(1)).mancano, null)
+  // Manca il primo file: gli altri restano al loro posto. E oltre la seconda parte si passa alla stagione dopo.
+  const q = await prepara({ locale: serie('Spia Part 2/Spia_Ep_#.mp4', 24, 14) }, schede)
+  assert.deepEqual(parti(q.gruppi[0]), [['Spia Part 2', 13, 12], ['Spia Season 2', 26, 25]])
+  // Se la parte precedente non è nota, i file numerati di seguito sono della voce scelta, non di quella dopo.
+  const r = await prepara({ locale: serie('Spia/Spia_Ep_#.mp4', 12, 13) }, [media(5, 'Spia', 12, lega(99, 6)), media(6, 'Spia Season 2', 12, lega(5, null))])
+  assert.deepEqual(parti(r.gruppi[0]), [['Spia', 13, 12]])
+})
+
 test('file convertiti: cambia solo l\'estensione, id e collegamento restano', async () => {
   const p = await prepara({ archivio: ['Zeta/Zeta - 01.mp4', 'Zeta/Zeta - 02.mp4', 'Altro/Strano - 07.mp4'] }, [media(1, 'Zeta', 3)])
   await p.conferma(p.gruppi[0].nome === 'Zeta' ? p.gruppi[0] : p.gruppi[1])

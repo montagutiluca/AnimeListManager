@@ -111,6 +111,8 @@ interface AnimeNoto {
   basi: Impronta[]
   titoli: string[]
   seguiti: number[]
+  /** AniList indica qualcosa che viene prima. */
+  continua: boolean
 }
 interface Gruppo {
   id: string
@@ -121,6 +123,8 @@ interface Gruppo {
   extra: boolean
   file: number
   episodi: number[]
+  /** File dello stesso gruppo già collegati da soli: `numero` nel nome, `episodio` dell'anime. */
+  singoli?: { animeId: number; numero: number; episodio: number }[]
 }
 export interface Parte { da: number; a: number; animeId: number; scarto: number }
 /** Stagione che spiega alcuni file ma non è nella lista. */
@@ -155,6 +159,7 @@ function leggiAnime(db: DB): AnimeNoto[] {
       titoli,
       basi: [...new Set(divisi.map((d) => d.base))].map(impronta),
       seguiti: seguitiDi(String(r.relazioni)),
+      continua: (JSON.parse(String(r.relazioni)) as { tipo: string }[]).some((x) => x.tipo === 'PREQUEL'),
     }
   })
 }
@@ -170,6 +175,11 @@ function leggiGruppi(db: DB): Gruppo[] {
     }
     g.file++
     if (f.episodio !== null && !f.riepilogo) for (let e = f.episodio as number; e <= ((f.fino as number | null) ?? f.episodio); e++) g.episodi.push(e)
+  }
+  for (const s of db.prepare(`SELECT f.gruppo, s.anime_id AS animeId, f.episodio AS numero, s.episodio FROM file_singolo s
+    JOIN file f ON f.luogo = s.luogo AND f.percorso = s.percorso WHERE f.episodio > 0 AND f.riepilogo = 0 ORDER BY f.episodio`).all() as { gruppo: string; animeId: number; numero: number; episodio: number }[]) {
+    const g = gruppi.get(s.gruppo)
+    if (g) (g.singoli ??= []).push(s)
   }
   for (const g of gruppi.values()) g.episodi = [...new Set(g.episodi)].sort((a, b) => a - b)
   return [...gruppi.values()]
@@ -188,22 +198,54 @@ function stagioneDopo(a: Voce, catena: Catena): Voce | undefined {
   }
 }
 
+/**
+ * Da dove comincia un gruppo con numerazione unica su più stagioni: con 12 episodi nella prima parte, il file 13 è il primo della seconda.
+ * null se non serve, o se non si sa quanti episodi vengono prima.
+ */
+function inizioContinuo(validi: number[], primo: AnimeNoto, catena: Catena): { voce: Voce; scarto: number } | null {
+  if (primo.episodi === null || validi.at(-1)! <= primo.episodi) return null
+  let scarto = 0
+  const visti = new Set([primo.anilistId])
+  for (let v: Voce = primo; ;) {
+    const prima = [...catena.values()].find((x) => !visti.has(x.anilistId) && SERIALI.has(x.formato ?? '') && stagioneDopo(x, catena)?.anilistId === v.anilistId)
+    if (!prima) break
+    if (prima.episodi === null) return null
+    visti.add(prima.anilistId)
+    scarto += prima.episodi
+    v = prima
+  }
+  if (!scarto && primo.continua) return null
+  let voce: Voce = primo
+  while (voce.episodi !== null && validi[0] > scarto + voce.episodi) {
+    const dopo = stagioneDopo(voce, catena)
+    if (!dopo || visti.has(dopo.anilistId)) return null
+    visti.add(dopo.anilistId)
+    scarto += voce.episodi
+    voce = dopo
+  }
+  return scarto && validi[0] > scarto && voce.id !== null ? { voce, scarto } : null
+}
+
 const restano = (episodi: number[], parti: Pick<Parte, 'da' | 'a'>[]) => episodi.filter((e) => e > 0 && !parti.some((p) => e >= p.da && e <= p.a)).length
 
 /**
  * Assegna gli episodi di un gruppo a un anime e, se ne restano, ai suoi seguiti:
  * AniList divide in più voci stagioni che nelle cartelle hanno una numerazione unica.
  */
-export function distribuisci(g: Pick<Gruppo, 'episodi' | 'stagione'>, primo: AnimeNoto, catena: Catena): { parti: Parte[]; mancanti: Mancante[]; avanzi: number } {
+export function distribuisci(g: Pick<Gruppo, 'episodi' | 'stagione' | 'singoli'>, primo: AnimeNoto, catena: Catena): { parti: Parte[]; mancanti: Mancante[]; avanzi: number } {
   const validi = g.episodi.filter((e) => e > 0)
   if (!validi.length) return { parti: [{ da: 0, a: 0, animeId: primo.id, scarto: 0 }], mancanti: [], avanzi: 0 }
   const ultimo = validi.at(-1)!
-  // Numerazione che prosegue dalla stagione precedente: 2x13 è il primo episodio della seconda.
-  let scarto = primo.episodi !== null && validi[0] > primo.episodi ? validi[0] - 1 : 0
+  const continuo = inizioContinuo(validi, primo, catena)
+  // Numerazione che prosegue da una stagione che non conosciamo: il primo file è il primo episodio.
+  let scarto = continuo ? continuo.scarto : primo.episodi !== null && validi[0] > primo.episodi ? validi[0] - 1 : 0
+  // Se il file prima è già collegato da solo a questo anime, si continua da lì: 08 è l'episodio 1, quindi 09 è il 2.
+  const vicino = scarto && !continuo ? g.singoli?.findLast((s) => s.animeId === primo.id && s.numero < validi[0]) : undefined
+  if (vicino && validi[0] - (vicino.numero - vicino.episodio) <= primo.episodi!) scarto = vicino.numero - vicino.episodio
   const parti: Parte[] = []
   const mancanti: Mancante[] = []
   const visti = new Set<number>()
-  let a: Voce | undefined = primo
+  let a: Voce | undefined = continuo?.voce ?? primo
   while (a && !visti.has(a.anilistId)) {
     visti.add(a.anilistId)
     const fine = a.episodi === null ? ultimo : Math.min(ultimo, scarto + a.episodi)
