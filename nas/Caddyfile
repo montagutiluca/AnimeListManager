@@ -10,7 +10,20 @@
 
 # Porta 80 di casa: serve al certificato; il resto va all'indirizzo sicuro.
 http://esempio.ddns.net {
-	redir https://esempio.ddns.net:4777{uri} 308
+	# Verifiche che Caddy non ha chiesto: sono del NAS, per il suo certificato. Passa solo questo percorso, non la sua amministrazione.
+	@verifica path_regexp ^/\.well-known/acme-challenge/[A-Za-z0-9_-]+$
+	handle @verifica {
+		# Il NAS visto dai contenitori: primo indirizzo della rete in compose.yml. QTS pubblica le verifiche solo sulla porta sicura
+		# dell'amministrazione, che "npm run nas" legge da .env. Il suo certificato non si controlla: è quello da sostituire.
+		reverse_proxy https://172.29.77.1:443 {
+			transport http {
+				tls_insecure_skip_verify
+			}
+		}
+	}
+	handle {
+		redir https://esempio.ddns.net:4777{uri} 308
+	}
 }
 
 https://esempio.ddns.net {
