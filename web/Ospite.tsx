@@ -1,14 +1,17 @@
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { LINGUE, STATI, chiama, infoAnime, nomeEpisodi, nomeStato, nomeTipo, normalizza, orologio, sigla, unico, type Dati, type Lingua, type Stato } from './api.ts'
+import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { STATI, chiama, infoAnime, nomeEpisodi, nomeStato, nomeTipo, orologio, sigla, unico, type Dati, type Lingua, type Stato } from './api.ts'
 import { Icona } from './Icone.tsx'
 import { Lettore } from './Lettore.tsx'
-import { dopo } from './dopo.ts'
+import { successivo } from './dopo.ts'
+import { LIBERI, TIPI_CATALOGO, attivi, leggiDove, ordina, passa, scriviDove, type Dove, type Filtri } from './filtri.ts'
+import { Finestra } from './Pannelli.tsx'
+import { BarraRicerca, Esito, Nessuno, SoloWeb } from './Ricerca.tsx'
 import { SchedaOspite } from './SchedaOspite.tsx'
 import { Tema } from './Tema.tsx'
 
 /*
  * L'app degli amici: Home, Catalogo, La mia lista e Insieme.
- * La pagina e il titolo aperto stanno nell'indirizzo (#/catalogo/12): Indietro e i link diretti funzionano ovunque.
+ * Pagina, titolo aperto e filtri stanno nell'indirizzo (vedi filtri.ts): Indietro e i link diretti funzionano ovunque.
  */
 
 export interface Posizione { stato: Stato; episodio: number; iniziata_il: number | null; finita_il: number | null; vista_il: number | null }
@@ -31,18 +34,8 @@ const PAGINE = [
   { id: 'lista', nome: 'La mia lista', icona: 'lista' },
   { id: 'insieme', nome: 'Insieme', icona: 'amici' },
 ] as const
-type Pagina = (typeof PAGINE)[number]['id'] | 'profilo'
-interface Dove { pagina: Pagina; titolo: number | null }
-function leggiDove(): Dove {
-  const [p, id] = location.hash.replace(/^#\/?/, '').split('/')
-  return { pagina: p === 'profilo' ? p : PAGINE.find((x) => x.id === p)?.id ?? 'home', titolo: Number(id) || null }
-}
-
-const ORDINI = [['arrivo', 'Ultimi arrivi'], ['titolo', 'Titolo'], ['anno', 'Anno']] as const
-const LIBERI = { q: '', tipo: '', genere: '', lingua: '', ordine: 'arrivo', soloWeb: false }
-type Filtri = typeof LIBERI
-
-interface Avviso { testo: string; errore?: boolean; annulla?: () => void }
+/** `vedi`: l'elenco in cui è finito il titolo. */
+interface Avviso { testo: string; errore?: boolean; vedi?: Stato; annulla?: () => void }
 interface Aperto { titolo: Titolo; episodio: number; fino: number; prima: Posizione }
 const NUOVA: Posizione = { stato: 'da_guardare', episodio: 0, iniziata_il: null, finita_il: null, vista_il: null }
 const posizione = ({ stato, episodio, iniziata_il, finita_il, vista_il }: Posizione): Posizione => ({ stato, episodio, iniziata_il, finita_il, vista_il })
@@ -51,6 +44,8 @@ export interface Azioni {
   apri: (id: number) => void
   guarda: (t: Titolo, episodio: number, fino: number) => void
   aggiungi: (t: Titolo) => void
+  /** Chiede conferma, poi toglie dalla lista. */
+  togli: (t: Titolo) => void
   avanza: (v: Voce) => void
   nonVisto: (v: VoceInsieme) => void
 }
@@ -58,9 +53,9 @@ export interface Azioni {
 export function AppOspite({ anteprima }: { anteprima: boolean }) {
   const [dati, setDati] = useState<{ nome: string; catalogo: Titolo[]; lista: Voce[]; insieme: VoceInsieme[] } | null>(null)
   const [guasto, setGuasto] = useState('')
-  const [dove, setDove] = useState(leggiDove)
-  const [filtri, setFiltri] = useState<Filtri>(LIBERI)
-  const [stato, setStato] = useState<Stato>('in_corso')
+  const [dove, setDove] = useState(() => leggiDove(location.hash))
+  /** `volta`: riaperta subito dopo "Tieni" la finestra è nuova, e la chiusura in ritardo di quella vecchia non la tocca. */
+  const [daTogliere, setDaTogliere] = useState<{ t: Titolo; volta: number } | null>(null)
   const [avviso, setAvviso] = useState<Avviso | null>(null)
   const [video, setVideo] = useState<Aperto | null>(null)
   const corpo = useRef<HTMLElement>(null)
@@ -86,7 +81,7 @@ export function AppOspite({ anteprima }: { anteprima: boolean }) {
   useEffect(() => {
     // Ricaricando la pagina il lettore non c'è più.
     if (history.state?.lettore) history.replaceState(null, '')
-    const cambia = () => { setDove(leggiDove()); if (!history.state?.lettore) setVideo(null) }
+    const cambia = () => { setDove(leggiDove(location.hash)); if (!history.state?.lettore) setVideo(null) }
     // Tornando all'app: intanto si può aver guardato qualcosa da un altro dispositivo.
     const torna = () => { if (!document.hidden) void ricarica().catch(() => {}) }
     // Una visione insieme può segnare episodi anche mentre l'app è aperta.
@@ -105,8 +100,22 @@ export function AppOspite({ anteprima }: { anteprima: boolean }) {
     document.title = `${dove.pagina === 'profilo' ? 'Profilo' : PAGINE.find((p) => p.id === dove.pagina)!.nome} · Anime List Manager`
     if (primo.current) { primo.current = false; return }
     scrollTo(0, 0)
-    corpo.current?.focus({ preventScroll: true })
+    // Chi sta scrivendo nella ricerca passa dalla Home al Catalogo senza perdere il cursore.
+    if (!document.activeElement?.matches('.barra-cerca input')) corpo.current?.focus({ preventScroll: true })
   }, [dove.pagina])
+
+  // Cambiando pagina dal menu, ogni pagina ritrova la sua ricerca.
+  const ricordate = useRef(new Map<string, string>())
+  useEffect(() => { ricordate.current.set(dove.pagina, scriviDove({ ...dove, titolo: null })) }, [dove])
+  /** Cambia ricerca, filtri o stato senza riempire la cronologia; solo il passaggio dalla Home al Catalogo si può annullare con Indietro. */
+  const vai = (nuovo: Dove) => {
+    try { history[nuovo.pagina === dove.pagina ? 'replaceState' : 'pushState'](nuovo.pagina === dove.pagina ? history.state : null, '', scriviDove(nuovo)) } catch { /* Troppe modifiche in pochi secondi: l'indirizzo si aggiorna alla prossima. */ }
+    setDove(nuovo)
+  }
+  const filtra = (f: Partial<Filtri>) => {
+    if (dove.pagina !== 'home') return vai({ ...dove, filtri: { ...dove.filtri, ...f } })
+    if (f.q?.trim()) { setAvviso(null); vai({ pagina: 'catalogo', titolo: null, filtri: { ...LIBERI, q: f.q }, stato: null }) }
+  }
 
   const mie = useMemo(() => new Map(dati?.lista.map((v) => [v.id, v.mia])), [dati?.lista])
   const insieme = useMemo(() => new Map(dati?.insieme.map((v) => [v.id, v])), [dati?.insieme])
@@ -115,23 +124,37 @@ export function AppOspite({ anteprima }: { anteprima: boolean }) {
     if (anteprima) return setAvviso({ testo: 'È un\'anteprima: qui non si guarda e non si salva nulla.' })
     try { await fn() } catch (e) { setAvviso({ testo: (e as Error).message, errore: true }) }
   }
+  const premuto = useRef<HTMLElement | null>(null)
+  const inArrivo = useRef(new Set<number>())
   const rimetti = (id: number, p: Posizione) => () => void prova(async () => {
     await chiama('PUT', `/ospite/lista/${id}/posizione`, posizione(p))
     await ricarica()
     setAvviso(null)
   })
   const azioni: Azioni = {
-    apri: (id) => { history.pushState({ scheda: true }, '', `#/${dove.pagina}/${id}`); setAvviso(null); setDove({ ...dove, titolo: id }) },
+    apri: (id) => { const d = { ...dove, titolo: id }; history.pushState({ scheda: true }, '', scriviDove(d)); setAvviso(null); setDove(d) },
     guarda: (titolo, episodio, fino) => void prova(async () => {
       if (!history.state?.lettore) history.pushState({ ...history.state, lettore: true }, '')
       setAvviso(null)
       setVideo({ titolo, episodio, fino, prima: mie.get(titolo.id) ?? insieme.get(titolo.id)?.mia ?? NUOVA })
     }),
     aggiungi: (t) => void prova(async () => {
-      await chiama('POST', '/ospite/lista', { id: t.id })
-      await ricarica()
-      setAvviso({ testo: `${t.titolo}: aggiunto alla tua lista`, annulla: () => void prova(async () => { await chiama('DELETE', `/ospite/lista/${t.id}`); await ricarica(); setAvviso(null) }) })
+      // Un doppio clic vale uno.
+      if (inArrivo.current.has(t.id)) return
+      inArrivo.current.add(t.id)
+      try {
+        const { stato, prima } = await chiama<{ stato: Stato; prima: Posizione | null }>('POST', '/ospite/lista', { id: t.id })
+        await ricarica()
+        setAvviso({ testo: `${t.titolo}: aggiunto a "${nomeStato(stato)}"`, vedi: stato, annulla: () => void prova(async () => {
+          // Era già stato in lista: prima di toglierlo ritrova il suo avanzamento.
+          if (prima) await chiama('PUT', `/ospite/lista/${t.id}/posizione`, prima)
+          await chiama('DELETE', `/ospite/lista/${t.id}`)
+          await ricarica()
+          setAvviso(null)
+        }) })
+      } finally { inArrivo.current.delete(t.id) }
     }),
+    togli: (t) => { setAvviso(null); premuto.current = document.activeElement as HTMLElement; setDaTogliere((p) => ({ t, volta: (p?.volta ?? 0) + 1 })) },
     avanza: (v) => void prova(async () => {
       const n = v.mia.episodio + 1
       // Già all'ultimo episodio, ma non ancora segnata come completata.
@@ -150,9 +173,27 @@ export function AppOspite({ anteprima }: { anteprima: boolean }) {
   const chiudiScheda = () => {
     setAvviso(null)
     if (history.state?.scheda) return history.back()
-    history.replaceState(null, '', `#/${dove.pagina}`)
-    setDove(leggiDove())
+    const d = { ...dove, titolo: null }
+    history.replaceState(null, '', scriviDove(d))
+    setDove(d)
   }
+  const togli = async (t: Titolo) => {
+    const p = mie.get(t.id)
+    await chiama('DELETE', `/ospite/lista/${t.id}`)
+    setDaTogliere(null)
+    await ricarica().catch(() => {})
+    if (dove.titolo !== null) chiudiScheda()
+    // Il pulsante premuto può essere sparito con la sua riga o con la scheda; su iPhone toccarlo non gli dà il fuoco.
+    const fuoco = premuto.current
+    setTimeout(() => (fuoco?.isConnected && fuoco !== document.body ? fuoco : corpo.current)?.focus({ preventScroll: true }), 50)
+    setAvviso({ testo: `${t.titolo}: tolto dalla lista`, annulla: p && (() => void prova(async () => {
+      await chiama('POST', '/ospite/lista', { id: t.id })
+      await chiama('PUT', `/ospite/lista/${t.id}/posizione`, posizione(p))
+      await ricarica()
+      setAvviso(null)
+    })) })
+  }
+  const vedi = (s: Stato) => { setAvviso(null); location.hash = scriviDove({ pagina: 'lista', titolo: null, filtri: LIBERI, stato: s }) }
   const chiudiVideo = () => {
     if (history.state?.lettore) history.back()
     else setVideo(null)
@@ -170,24 +211,25 @@ export function AppOspite({ anteprima }: { anteprima: boolean }) {
     <div className={`avviso ${avviso?.errore ? 'errore' : ''}`} role="status">
       {avviso && <>
         <span>{avviso.testo}</span>
+        {avviso.vedi && <button onClick={() => vedi(avviso.vedi!)}>Vedi</button>}
         {avviso.annulla && <button onClick={avviso.annulla}>Annulla</button>}
         {avviso.errore && <button onClick={() => setAvviso(null)}>Chiudi</button>}
       </>}
     </div>
   )
-  const voci = PAGINE.map((p) => <a key={p.id} href={`#/${p.id}`} aria-current={dove.pagina === p.id ? 'page' : undefined}><Icona nome={p.icona} />{p.nome}</a>)
+  const voci = PAGINE.map((p) => <a key={p.id} href={ricordate.current.get(p.id) ?? `#/${p.id}`} aria-current={dove.pagina === p.id ? 'page' : undefined}><Icona nome={p.icona} />{p.nome}</a>)
   // Gli episodi del titolo aperto: servono a proporre quello dopo, anche quando se ne riguarda uno.
-  const [suoi, setSuoi] = useState<{ titolo: number; file: { episodio: number; fino: number; web: boolean }[] } | null>(null)
+  const [suoi, setSuoi] = useState<{ titolo: number; usciti: number | null; file: { episodio: number; fino: number; web: boolean }[] | 'ignoto' } | null>(null)
   const titoloAperto = video?.titolo.id
   useEffect(() => {
     if (titoloAperto === undefined) return
     let vale = true
-    chiama<{ presenti: { numero: number; fino: number; web: boolean }[] }>('GET', `/ospite/titoli/${titoloAperto}`)
-      .then((d) => { if (vale) setSuoi({ titolo: titoloAperto, file: d.presenti.map(({ numero, fino, web }) => ({ episodio: numero, fino, web })) }) }, () => {})
+    chiama<{ usciti?: number | null; presenti: { numero: number; fino: number; web: boolean }[] }>('GET', `/ospite/titoli/${titoloAperto}`)
+      .then((d) => { if (vale) setSuoi({ titolo: titoloAperto, usciti: d.usciti ?? null, file: d.presenti.map(({ numero, fino, web }) => ({ episodio: numero, fino, web })) }) }, () => { if (vale) setSuoi({ titolo: titoloAperto, usciti: null, file: 'ignoto' }) })
     return () => { vale = false }
-  }, [titoloAperto])
-  const trovato = video && suoi?.titolo === video.titolo.id ? dopo(suoi.file, video, mie.get(video.titolo.id) ?? insieme.get(video.titolo.id)?.mia ?? NUOVA) : null
-  const segue = trovato?.web ? trovato : null
+  }, [titoloAperto, video?.episodio])
+  const letti = suoi && suoi.titolo === titoloAperto ? suoi : null
+  const segue = video && !unico(video.titolo) && video.titolo.episodi !== 1 ? successivo(letti?.file ?? 'cerco', video, { episodi: video.titolo.episodi, usciti: letti?.usciti ?? null }) : null
 
   return (
     <div className="ospite">
@@ -202,9 +244,8 @@ export function AppOspite({ anteprima }: { anteprima: boolean }) {
       <main id="contenuto" ref={corpo} tabIndex={-1}>
         {guasto && <div className="guasto"><p role="alert">{guasto}</p><button onClick={carica}>Riprova</button></div>}
         {!dati && !guasto && <p role="status">Carico il catalogo…</p>}
-        {dati && dove.pagina === 'home' && <Home {...dati} mie={mie} azioni={azioni} />}
-        {dati && dove.pagina === 'catalogo' && <Catalogo titoli={dati.catalogo} mie={mie} azioni={azioni} filtri={filtri} filtra={(f) => setFiltri((p) => ({ ...p, ...f }))} />}
-        {dati && dove.pagina === 'lista' && <Lista voci={dati.lista} insieme={insieme} stato={stato} setStato={setStato} azioni={azioni} />}
+        {dati && (dove.pagina === 'home' || dove.pagina === 'catalogo') && <Esplora {...dati} inHome={dove.pagina === 'home'} mie={mie} azioni={azioni} filtri={dove.filtri} filtra={filtra} />}
+        {dati && dove.pagina === 'lista' && <Lista voci={dati.lista} insieme={insieme} scelto={dove.stato} setStato={(stato) => vai({ ...dove, stato })} azioni={azioni} filtri={dove.filtri} filtra={filtra} />}
         {dati && dove.pagina === 'insieme' && <PaginaInsieme voci={dati.insieme} anteprima={anteprima} azioni={azioni} />}
         {dati && dove.pagina === 'profilo' && <Profilo nome={dati.nome} anteprima={anteprima} />}
       </main>
@@ -212,13 +253,13 @@ export function AppOspite({ anteprima }: { anteprima: boolean }) {
       {dati && dove.titolo !== null && (
         <SchedaOspite key={dove.titolo} id={dove.titolo} fonte={anteprima ? '/come-ospite' : '/ospite'} noto={dati.lista.find((t) => t.id === dove.titolo) ?? insieme.get(dove.titolo) ?? dati.catalogo.find((t) => t.id === dove.titolo)}
           mia={mie.get(dove.titolo) ?? null} insieme={insieme.get(dove.titolo) ?? null} azioni={azioni} chiudi={chiudiScheda} ricarica={ricarica} messaggio={video ? null : messaggio}
-          noteSalvate={(note) => setDati((d) => d && { ...d, lista: d.lista.map((v) => (v.id === dove.titolo ? { ...v, mia: { ...v.mia, note } } : v)) })}
-          tolto={(t) => setAvviso({ testo: `${t.titolo}: tolto dalla lista`, annulla: () => azioni.aggiungi(t) })} />
+          noteSalvate={(note) => setDati((d) => d && { ...d, lista: d.lista.map((v) => (v.id === dove.titolo ? { ...v, mia: { ...v.mia, note } } : v)) })} />
       )}
+      {daTogliere && mie.has(daTogliere.t.id) && <Togliere key={daTogliere.volta} t={daTogliere.t} mia={mie.get(daTogliere.t.id)!} insieme={insieme.has(daTogliere.t.id)} togli={() => togli(daTogliere.t)} chiudi={() => setDaTogliere(null)} />}
       {video && <Lettore anime={video.titolo} aperto={{ file: video.titolo.id, episodio: video.episodio, fino: video.fino, inizio: 0 }}
         collega={() => chiama('POST', `/ospite/titoli/${video.titolo.id}/apri`, { episodio: video.episodio })} preferenze={`/ospite/titoli/${video.titolo.id}/preferenze`} salvataggio={`/ospite/titoli/${video.titolo.id}/video`} conta={false}
         chiuso={(url) => void fetch('/api/ospite/video/chiuso', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) }).catch(() => {})}
-        visto={visto(video)} chiudi={chiudiVideo} passaAVlc={null} avanti={segue && { episodio: segue.episodio, apri: () => azioni.guarda(video.titolo, segue.episodio, segue.fino) }}
+        visto={visto(video)} chiudi={chiudiVideo} passaAVlc={null} avanti={segue && { episodio: segue.episodio, perche: segue.perche, apri: () => { if (segue.file) azioni.guarda(video.titolo, segue.episodio, segue.file.fino) } }}
         nota={video.prima.stato !== 'completato' && video.episodio > video.prima.episodio + 1 ? `Sei all'episodio ${sigla(video.titolo, video.prima.episodio + 1)}: guardando questo l'avanzamento non cambia.` : undefined} messaggio={messaggio} />}
       {dove.titolo === null && !video && messaggio}
     </div>
@@ -252,10 +293,26 @@ function Barra({ t, mia }: { t: Titolo; mia: Mia }) {
   return <div className="barra-ep" role="img" aria-label={`${mia.episodio} episodi visti su ${t.episodi}`}><i style={{ width: `${(mia.episodio + parte) / t.episodi * 100}%` }} /></div>
 }
 
+/** Copertine a righe piene: quante ne stanno in `righe` file alla larghezza di adesso. */
+function Righe({ titoli, righe, mie, azioni }: { titoli: Titolo[]; righe: number; mie: Map<number, Mia>; azioni: Azioni }) {
+  const ref = useRef<HTMLUListElement>(null)
+  const [colonne, setColonne] = useState(2)
+  useLayoutEffect(() => {
+    const misura = () => setColonne(getComputedStyle(ref.current!).gridTemplateColumns.split(' ').length)
+    misura()
+    const o = new ResizeObserver(misura)
+    o.observe(ref.current!)
+    return () => o.disconnect()
+  }, [])
+  const n = Math.min(titoli.length, colonne * righe)
+  return <ul ref={ref} className="griglia catalogo">{titoli.slice(0, n > colonne ? n - n % colonne : n).map((t) => <Carta key={t.id} t={t} mia={mie.get(t.id)} azioni={azioni} />)}</ul>
+}
+
 function Home({ nome, catalogo, lista, insieme, mie, azioni }: { nome: string; catalogo: Titolo[]; lista: Voce[]; insieme: VoceInsieme[]; mie: Map<number, Mia>; azioni: Azioni }) {
   // La lista arriva già dai titoli toccati per ultimi.
   const [v, ...altri] = lista.filter((x) => x.mia.stato === 'in_corso' && x.disponibile && x.mia.prossimo?.web)
   const con = daVedere(insieme)
+  const scelti = lista.filter((x) => x.mia.stato === 'da_guardare' && x.disponibile)
   return (
     <>
       {v ? (
@@ -272,7 +329,7 @@ function Home({ nome, catalogo, lista, insieme, mie, azioni }: { nome: string; c
           </div>
         </section>
       ) : (
-        <section className="vuoto riquadro-vuoto"><h1>Ciao {nome}</h1><p>Scegli il primo titolo da guardare: poi lo ritrovi qui.</p><a className="pulsante primario" href="#/catalogo">Apri il catalogo</a></section>
+        <section className="intro"><h1>Ciao {nome}</h1><p className="tenue">{scelti.length ? `Hai ${scelti.length === 1 ? '1 titolo' : `${scelti.length} titoli`} da guardare: comincia da qui.` : catalogo.length ? 'Cerca un titolo o scegline uno tra gli ultimi arrivi: poi lo ritrovi qui.' : 'Per ora non c\'è nulla da guardare. Torna più avanti.'}</p></section>
       )}
       {con.length > 0 && (
         <section className="blocco-o">
@@ -282,14 +339,20 @@ function Home({ nome, catalogo, lista, insieme, mie, azioni }: { nome: string; c
       )}
       {altri.length > 0 && (
         <section className="blocco-o">
-          <div className="capo-o"><h2>Continua a guardare</h2><a href="#/lista">La mia lista</a></div>
-          <ul className="griglia catalogo">{altri.slice(0, 6).map((t) => <Carta key={t.id} t={t} mia={t.mia} azioni={azioni} />)}</ul>
+          <div className="capo-o"><h2>Continua a guardare</h2><a href="#/lista?stato=in_corso">Vedi tutti</a></div>
+          <Righe titoli={altri} righe={1} mie={mie} azioni={azioni} />
+        </section>
+      )}
+      {scelti.length > 0 && (
+        <section className="blocco-o">
+          <div className="capo-o"><h2>Da guardare</h2><a href="#/lista?stato=da_guardare">Vedi tutti</a></div>
+          <Righe titoli={scelti} righe={1} mie={mie} azioni={azioni} />
         </section>
       )}
       {catalogo.length > 0 && (
         <section className="blocco-o">
           <div className="capo-o"><h2>Ultimi arrivi sul NAS</h2><a href="#/catalogo">Tutto il catalogo</a></div>
-          <ul className="griglia catalogo">{catalogo.slice(0, 12).map((t) => <Carta key={t.id} t={t} mia={mie.get(t.id)} azioni={azioni} />)}</ul>
+          <Righe titoli={catalogo} righe={2} mie={mie} azioni={azioni} />
         </section>
       )}
     </>
@@ -303,69 +366,107 @@ function Carta({ t, mia, azioni }: { t: Titolo; mia: Mia | undefined; azioni: Az
         <span className="copertina"><Copertina t={t} l={200} a={300} />{!t.web && <span className="manca-web">Non disponibile nel browser</span>}</span>
         <span className="nome"><strong>{t.titolo}</strong><small>{infoAnime(t)}</small></span>
       </button>
-      {mia ? <button className="in-lista" onClick={() => azioni.apri(t.id)} aria-label={`${t.titolo} è nella tua lista: ${nomeStato(mia.stato)}`}><Icona nome="spunta" />{nomeStato(mia.stato)}</button>
+      {mia ? <button className="in-lista" onClick={() => azioni.togli(t)} aria-label={`${t.titolo} è in "${nomeStato(mia.stato)}": togli dalla lista`}>
+        <span className="ora"><Icona nome="spunta" />{nomeStato(mia.stato)}</span><span className="via"><Icona nome="chiudi" />Togli</span>
+      </button>
         : <button onClick={() => azioni.aggiungi(t)} aria-label={`Aggiungi ${t.titolo} ai titoli da guardare`}><Icona nome="piu" />Da guardare</button>}
     </li>
   )
 }
 
-const TIPI_CATALOGO = [['anime', 'Anime'], ['film', 'Film'], ['telefilm', 'Telefilm'], ['cartone', 'Cartoni'], ['spettacolo', 'Spettacoli'], ['documentario', 'Documentari']] as const
-
-function Catalogo({ titoli, mie, azioni, filtri, filtra }: { titoli: Titolo[]; mie: Map<number, Mia>; azioni: Azioni; filtri: Filtri; filtra: (f: Partial<Filtri>) => void }) {
-  const q = useDeferredValue(filtri.q)
-  const { tipo, genere, lingua, ordine, soloWeb } = filtri
-  const generi = useMemo(() => [...new Set(titoli.flatMap((t) => t.generi))].sort((a, b) => a.localeCompare(b, 'it')), [titoli])
-  const tipi = TIPI_CATALOGO.filter(([id]) => titoli.some((t) => t.tipo === id))
-  const lingue = LINGUE.filter((l) => titoli.some((t) => t.lingue?.includes(l.id)))
-  const trovati = useMemo(() => {
-    const testo = normalizza(q.trim())
-    const l = titoli.filter((t) => (!tipo || t.tipo === tipo) && (!genere || t.generi.includes(genere)) && (!lingua || t.lingue?.some((l) => l === lingua)) && (!soloWeb || t.web) &&
-      (!testo || [t.titolo, t.romaji, t.inglese].some((n) => n && normalizza(n).includes(testo))))
-    // Senza altro ordine restano gli ultimi arrivati.
-    return ordine === 'titolo' ? l.sort((a, b) => a.titolo.localeCompare(b.titolo, 'it', { numeric: true })) : ordine === 'anno' ? l.sort((a, b) => (b.anno ?? 0) - (a.anno ?? 0)) : l
-  }, [titoli, q, tipo, genere, lingua, ordine, soloWeb])
-  if (!titoli.length) return <><Intro titolo="Catalogo" testo="Tutto quello che puoi guardare dal NAS." /><div className="vuoto riquadro-vuoto"><p>Per ora non c'è nulla da guardare. Torna più avanti.</p></div></>
+/**
+ * Home e Catalogo insieme: il campo di ricerca è lo stesso elemento in tutte e due, così scrivendo in Home
+ * si passa al Catalogo senza perdere il cursore, né la tastiera del telefono.
+ */
+function Esplora({ inHome, filtri, filtra, ...resto }: { inHome: boolean; nome: string; catalogo: Titolo[]; lista: Voce[]; insieme: VoceInsieme[]; mie: Map<number, Mia>; azioni: Azioni; filtri: Filtri; filtra: (f: Partial<Filtri>) => void }) {
+  const { catalogo: titoli, mie, azioni } = resto
+  const scelti = useDeferredValue(filtri)
+  const trovati = useMemo(() => ordina(titoli.filter((t) => passa(t, scelti)), scelti.ordine), [titoli, scelti])
+  const tipi = TIPI_CATALOGO.filter(([id]) => id === filtri.tipo || titoli.some((t) => t.tipo === id))
   return (
     <>
-      <Intro titolo="Catalogo" testo="Tutto quello che puoi guardare dal NAS." />
-      <section className="blocco-o" aria-label="Titoli">
-        {tipi.length > 1 && <div className="tipi-o" role="group" aria-label="Tipo">
-          {[['', 'Tutti'] as const, ...tipi].map(([id, nome]) => <button key={id} aria-pressed={tipo === id} onClick={() => filtra({ tipo: id })}>{nome}</button>)}
-        </div>}
-        <div className="filtri">
-          <label className="ricerca"><span className="nascosto">Cerca nel catalogo</span><input type="search" placeholder="Cerca nel catalogo" value={filtri.q} onChange={(e) => filtra({ q: e.target.value })} /><Icona nome="cerca" /></label>
-          <label>Genere<select data-attivo={Boolean(genere)} value={genere} onChange={(e) => filtra({ genere: e.target.value })}><option value="">Tutti</option>{generi.map((g) => <option key={g}>{g}</option>)}</select></label>
-          {lingue.length > 0 && <label>Lingua<select data-attivo={Boolean(lingua)} value={lingua} onChange={(e) => filtra({ lingua: e.target.value })}><option value="">Tutte</option>{lingue.map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}</select></label>}
-          <label>Ordina per<select value={ordine} onChange={(e) => filtra({ ordine: e.target.value })}>{ORDINI.map(([id, nome]) => <option key={id} value={id}>{nome}</option>)}</select></label>
-        </div>
-        {titoli.some((t) => !t.web) && <label className="solo-web"><input type="checkbox" checked={soloWeb} onChange={(e) => filtra({ soloWeb: e.target.checked })} />Solo titoli che si aprono nel browser</label>}
-        <p className="tenue" role="status">{trovati.length === 1 ? '1 titolo' : `${trovati.length} titoli`}</p>
-        {trovati.length ? <ul className="griglia catalogo">{trovati.map((t) => <Carta key={t.id} t={t} mia={mie.get(t.id)} azioni={azioni} />)}</ul>
-          : <div className="vuoto riquadro-vuoto"><p>Nessun titolo con questi filtri.</p><button onClick={() => filtra(LIBERI)}>Togli i filtri</button></div>}
-      </section>
+      {!inHome && <Intro titolo="Catalogo" testo={titoli.length ? undefined : 'Tutto quello che puoi guardare dal NAS.'} />}
+      {titoli.length > 0 && (
+        <section className="blocco-o" aria-label={inHome ? 'Ricerca' : 'Titoli'}>
+          <BarraRicerca testo={inHome ? 'Cerca tra tutti i titoli' : 'Cerca nel catalogo'} dove={inHome ? null : 'catalogo'} titoli={titoli} filtri={filtri} filtra={filtra} trovati={trovati.length} />
+          {!inHome && <>
+            <div className="riga-tipi">
+              {tipi.length > 1 && <div className="tipi-o" role="group" aria-label="Tipo">
+                {[['', 'Tutti'] as const, ...tipi].map(([id, nome]) => <button key={id} aria-pressed={filtri.tipo === id} onClick={() => filtra({ tipo: id })}>{nome}</button>)}
+              </div>}
+              <div className="solo-pc"><SoloWeb titoli={titoli} filtri={filtri} filtra={filtra} /></div>
+            </div>
+            <Esito n={trovati.length} filtri={filtri} filtra={filtra} tipi />
+            {trovati.length ? <ul className="griglia catalogo">{trovati.map((t) => <Carta key={t.id} t={t} mia={mie.get(t.id)} azioni={azioni} />)}</ul>
+              : <Nessuno filtri={scelti} filtra={filtra} senza={titoli.filter((t) => passa(t, { ...LIBERI, q: scelti.q })).length} />}
+          </>}
+        </section>
+      )}
+      {inHome ? <Home {...resto} /> : !titoli.length && <div className="vuoto riquadro-vuoto"><p>Per ora non c'è nulla da guardare. Torna più avanti.</p></div>}
     </>
   )
 }
 
 const Intro = ({ titolo, testo }: { titolo: string; testo?: string }) => <div className="intro"><h1>{titolo}</h1>{testo && <p className="tenue">{testo}</p>}</div>
 
-function Lista({ voci, insieme, stato, setStato, azioni }: { voci: Voce[]; insieme: Map<number, VoceInsieme>; stato: Stato; setStato: (s: Stato) => void; azioni: Azioni }) {
-  const sue = voci.filter((v) => v.mia.stato === stato)
+/** Che cosa ritrova chi toglie un titolo e poi lo aggiunge di nuovo. */
+export const seTorna = (mia: Mia, insieme: boolean) => mia.stato === 'completato' && !insieme ? 'Se lo aggiungi di nuovo riparte dall\'inizio, con voto e note.' : 'Se lo aggiungi di nuovo, ritrovi episodio, voto e note.'
+
+function Togliere({ t, mia, insieme, togli, chiudi }: { t: Titolo; mia: Mia; insieme: boolean; togli: () => Promise<void>; chiudi: () => void }) {
+  const [occupato, setOccupato] = useState(false)
+  const [errore, setErrore] = useState('')
+  const vai = async () => {
+    setOccupato(true)
+    setErrore('')
+    // Tolto il titolo, questa finestra sparisce da sola.
+    try { await togli() } catch (e) { setErrore((e as Error).message); setOccupato(false) }
+  }
+  return (
+    <Finestra titolo="Togliere dalla lista?" chiudi={chiudi}>
+      <p><strong>{t.titolo}</strong> è in "{nomeStato(mia.stato)}".</p>
+      <p className="tenue">{seTorna(mia, insieme)}</p>
+      {errore && <p className="errore" role="alert">{errore}</p>}
+      <div className="azioni">
+        <button data-fuoco onClick={(e) => e.currentTarget.closest('dialog')!.close()}>Tieni</button>
+        <button className="pericolo" disabled={occupato} onClick={vai}><Icona nome="elimina" />Togli</button>
+      </div>
+    </Finestra>
+  )
+}
+
+function Lista({ voci, insieme, scelto, setStato, azioni, filtri, filtra }: { voci: Voce[]; insieme: Map<number, VoceInsieme>; scelto: Stato | null; setStato: (s: Stato) => void; azioni: Azioni; filtri: Filtri; filtra: (f: Partial<Filtri>) => void }) {
+  // Finché non se ne sceglie uno, si apre il primo elenco che contiene titoli.
+  const [iniziale] = useState<Stato>(() => STATI.find((s) => voci.some((v) => v.mia.stato === s.id))?.id ?? 'in_corso')
+  const stato = scelto ?? iniziale
+  const stati = useRef<HTMLDivElement>(null)
+  // Sul telefono gli stati scorrono di lato: quello aperto deve vedersi.
+  // Le graffe servono: nei browser recenti scrollIntoView restituisce una promessa, e React la scambierebbe per la funzione di pulizia.
+  useEffect(() => { stati.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center' }) }, [stato])
+  const scelti = useDeferredValue(filtri)
+  const trovate = useMemo(() => ordina(voci.filter((v) => passa(v, scelti)), scelti.ordine, (v) => v.mia.voto), [voci, scelti])
+  const inStato = (s: Stato) => trovate.filter((v) => v.mia.stato === s)
+  const sue = inStato(stato)
+  const cerca = filtri.q.trim() !== '' || attivi(filtri).length > 0
+  const altrove = STATI.filter((s) => s.id !== stato && inStato(s.id).length)
   return (
     <>
       <Intro titolo="La mia lista" testo="Chi ti ha invitato vede solo i titoli che guardate insieme." />
       <section className="blocco-o" aria-label={nomeStato(stato)}>
-        <div className="stati" role="group" aria-label="Stato">
-          {STATI.map((s) => <button key={s.id} aria-pressed={stato === s.id} onClick={() => setStato(s.id)}>{s.nome} <span>{voci.filter((v) => v.mia.stato === s.id).length}</span></button>)}
+        {(voci.length > 0 || cerca) && <BarraRicerca testo="Cerca nella tua lista" dove="lista" titoli={voci} filtri={filtri} filtra={filtra} trovati={sue.length} />}
+        <div className="stati" role="group" aria-label="Stato" ref={stati}>
+          {STATI.map((s) => <button key={s.id} aria-pressed={stato === s.id} onClick={() => setStato(s.id)}>{s.nome} <span>{inStato(s.id).length}</span></button>)}
         </div>
-        {sue.length ? <ul className="lista">{sue.map((v) => <Riga key={v.id} v={v} insieme={insieme.has(v.id)} azioni={azioni} />)}</ul>
-          : <div className="vuoto riquadro-vuoto"><p>{stato === 'da_guardare' ? 'Non hai ancora scelto che cosa guardare.' : `Nessun titolo in "${nomeStato(stato)}".`}</p><a className="pulsante" href="#/catalogo">Scegli dal catalogo</a></div>}
+        {cerca && <Esito n={sue.length} filtri={filtri} filtra={filtra} />}
+        {sue.length ? <ul className="lista">{sue.map((v) => <Riga key={v.id} v={v} insieme={insieme.has(v.id)} azioni={azioni} togliere />)}</ul>
+          : !cerca ? <div className="vuoto riquadro-vuoto"><p>{stato === 'da_guardare' ? 'Non hai ancora scelto che cosa guardare.' : `Nessun titolo in "${nomeStato(stato)}".`}</p><a className="pulsante" href="#/catalogo">Scegli dal catalogo</a></div>
+          : altrove.length ? <div className="vuoto riquadro-vuoto"><p>{`Niente in "${nomeStato(stato)}", ma c'è in un altro elenco:`}</p><div className="azioni">{altrove.map((s) => <button key={s.id} onClick={() => setStato(s.id)}>{s.nome} ({inStato(s.id).length})</button>)}</div></div>
+          : <Nessuno filtri={scelti} filtra={filtra} senza={voci.filter((v) => passa(v, { ...LIBERI, q: scelti.q })).length} />}
       </section>
     </>
   )
 }
 
-function Riga({ v, insieme, azioni }: { v: Voce; insieme?: boolean; azioni: Azioni }) {
+function Riga({ v, insieme, azioni, togliere }: { v: Voce; insieme?: boolean; azioni: Azioni; togliere?: boolean }) {
   const { mia } = v
   const mancano = v.episodi ? v.episodi - mia.episodio : 0
   return (
@@ -380,6 +481,7 @@ function Riga({ v, insieme, azioni }: { v: Voce; insieme?: boolean; azioni: Azio
       <span className="rapide">
         <Guarda t={v} mia={mia} disponibile={v.disponibile} prossimo={mia.prossimo} azioni={azioni} corto />
         {mia.stato !== 'completato' && <button className="piu" onClick={() => azioni.avanza(v)} aria-label={`Segna visto ${nomeEpisodi(v, Math.min(mia.episodio + 1, v.episodi ?? Infinity))} di ${v.titolo}`}>+1</button>}
+        {togliere && <button className="togli" onClick={() => azioni.togli(v)} aria-label={`Togli ${v.titolo} dalla lista`} title="Togli dalla lista"><Icona nome="elimina" /></button>}
       </span>
     </li>
   )
@@ -397,7 +499,8 @@ const aChePunto = (t: Titolo, stato: Stato, episodio: number) =>
   unico(t) ? (stato === 'completato' ? 'Visto' : 'Da vedere') : stato === 'completato' ? 'Finita' : episodio ? `Episodio ${sigla(t, episodio)}` : 'Da iniziare'
 
 /** A che punto siete, e gli episodi segnati da soli con il modo per toglierli. */
-export function Punti({ v, azioni }: { v: VoceInsieme; azioni: Azioni }) {
+/** `soloLoro`: il proprio punto si legge già lì accanto. */
+export function Punti({ v, azioni, soloLoro }: { v: VoceInsieme; azioni: Azioni; soloLoro?: boolean }) {
   const { insieme, mia } = v
   const avanti = !unico(v) && !insieme.rewatch ? mia.episodio - insieme.episodio : 0
   const s = insieme.segnato
@@ -405,7 +508,7 @@ export function Punti({ v, azioni }: { v: VoceInsieme; azioni: Azioni }) {
     <>
       <dl className="punti">
         <dt>{insieme.rewatch ? 'Rewatch' : 'Insieme'}</dt><dd>{aChePunto(v, insieme.stato, insieme.episodio)}</dd>
-        <dt>Tu</dt><dd>{aChePunto(v, mia.stato, mia.episodio)}{avanti > 0 && <small> ({avanti} avanti)</small>}</dd>
+        {!soloLoro && <><dt>Tu</dt><dd>{aChePunto(v, mia.stato, mia.episodio)}{avanti > 0 && <small> ({avanti} avanti)</small>}</dd></>}
       </dl>
       {s && <div className="segnato">
         <span>{unico(v) ? 'Segnato visto' : s.da < s.a ? `Episodi ${sigla(v, s.da)}-${sigla(v, s.a)} segnati` : `Episodio ${sigla(v, s.a)} segnato`} dall'ultima visione insieme.</span>

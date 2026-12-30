@@ -10,7 +10,7 @@ import { aggiornaSerie } from './serie.ts'
 import { cercaTitoli } from './titoli.ts'
 import { creaApp } from './app.ts'
 import { completaAbbinamenti, scansionaTutto } from './archivio.ts'
-import { discoDiretto, leggiAltre, RADICI_PC } from './disco.ts'
+import { discoDiretto, leggiAltre, leggiScrivibili, RADICI_PC } from './disco.ts'
 import { creaPonte } from './ponte.ts'
 import { creaElenco } from './elenco.ts'
 import { conUscite, creaUscite, daAvvisare } from './uscite.ts'
@@ -39,9 +39,10 @@ const riproduzione = creaRiproduzione(db, (visione, episodio) => archiviazione.d
 // Sul NAS i file del PC e VLC si raggiungono tramite l'aiutante.
 const archivio = process.env.ALM_ARCHIVIO ?? RADICI_PC.archivio
 const ponte = process.platform !== 'win32' || process.env.ALM_NAS === 'si' ? creaPonte(join(dati, 'aiutante.json')) : undefined
-// Film e telefilm: si vedono e si riproducono, non si toccano mai.
+// Film e telefilm: si vedono e si riproducono; i nomi si cambiano solo nelle cartelle scelte dall'utente.
 const altre = leggiAltre(process.env.ALM_ALTRI)
-const disco = ponte?.disco(archivio, altre) ?? discoDiretto({ locale: process.env.ALM_LOCALE ?? RADICI_PC.locale, archivio }, undefined, async (s) => riproduzione.registra(s), undefined, altre)
+const scrivi = leggiScrivibili(process.env.ALM_ALTRI_SCRIVI, altre)
+const disco = ponte?.disco(archivio, altre, scrivi) ?? discoDiretto({ locale: process.env.ALM_LOCALE ?? RADICI_PC.locale, archivio }, undefined, async (s) => riproduzione.registra(s), undefined, altre, scrivi)
 const primaDiRiordinare = () => copiaPrimaDelRiordino(db, join(dati, 'backup'))
 const archiviazione = creaArchiviazione(db, disco, { riordino: creaRiordino(db, disco, primaDiRiordinare) })
 // Ci scrive VideoOptimizer, che conosce audio, video e lingue dei file.

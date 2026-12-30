@@ -46,13 +46,10 @@ export function VisibileOspiti({ id, ospiti, occupato, esegui, cambiato }: {
 }) {
   const mai = ospiti.motivo === 'amatoriale'
   return (
-    <section>
-      <h3>Ospiti</h3>
       <label className="interruttore">
         <span>Visibile agli ospiti{ospiti.motivo && <small>{PERCHE[ospiti.motivo]}</small>}</span>
         <input type="checkbox" role="switch" checked={ospiti.visibile && !mai} disabled={occupato || mai}
           onChange={(e) => void esegui(async () => cambiato(await chiama('PUT', `/anime/${id}/visibile`, { visibile: e.target.checked })))} />
       </label>
-    </section>
   )
 }

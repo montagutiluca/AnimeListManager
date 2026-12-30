@@ -2,6 +2,7 @@
  * Copia l'app sul NAS. Uso, dalla cartella del progetto:
  *   npm run nas            aggiorna solo il programma
  *   npm run nas -- --dati  copia anche la lista del PC, sostituendo quella sul NAS (contenitore fermo)
+ * Prima di tutto esegue `npm run verifica` (tipi, prove, compilazione, prove nel browser): se qualcosa fallisce si ferma qui.
  * Prima di toccare il NAS copia i suoi dati in backup/<data e ora> (vedi backup.mjs); se non riesce, non pubblica.
  * Dopo il passaggio fa fede la lista sul NAS: --dati serve solo per ripristinarla da questo PC.
  * Cartella condivisa e dominio si scrivono in .env (vedi .env.example).
@@ -20,8 +21,12 @@ if (!condivisa) throw new Error('Scrivi in .env la cartella condivisa del NAS: A
 const meta = join(condivisa, 'anime-list-manager')
 if (!existsSync(condivisa)) throw new Error(`${condivisa} non è raggiungibile`)
 
-const esegui = (c, cwd) => execSync(c, { cwd, stdio: 'inherit' })
-esegui('npm run build', radice)
+const esegui = (c, cwd, env = process.env) => execSync(c, { cwd, stdio: 'inherit', env })
+// Senza i valori di .env: le prove usano solo dati inventati e non devono conoscere il NAS vero.
+try { esegui('npm run verifica', radice, Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('ALM_')))) } catch {
+  console.error('\nVerifica non superata: sul NAS non è stato copiato nulla.')
+  process.exit(1)
+}
 const tmp = mkdtempSync(join(tmpdir(), 'alm-'))
 try {
   const app = join(tmp, 'app')

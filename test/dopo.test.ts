@@ -1,31 +1,55 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { dopo } from '../web/dopo.ts'
+import { successivo } from '../web/dopo.ts'
 
-const file = [{ episodio: 23, fino: 23 }, { episodio: 24, fino: 24 }, { episodio: 25, fino: 25 }, { episodio: 26, fino: 26 }]
-const uno = (episodio: number, fino = episodio) => ({ episodio, fino })
+const uno = (episodio: number, fino = episodio, web = true) => ({ episodio, fino, web })
+const file = [uno(23), uno(24), uno(25), uno(26)]
+const serie = { episodi: 26, usciti: 26 }
+const breve = (s: ReturnType<typeof successivo>) => [s.episodio, s.file?.episodio ?? null, s.perche]
 
-test('riguardando un episodio già visto si propone quello dopo, anche se la lista è più avanti', () => {
-  assert.equal(dopo(file, uno(24), { stato: 'in_corso', episodio: 25 })?.episodio, 25)
-  assert.equal(dopo(file, uno(24), { stato: 'completato', episodio: 26 })?.episodio, 25)
-  assert.equal(dopo(file, uno(25), { stato: 'in_corso', episodio: 25 })?.episodio, 26)
+test('se il file c\'è si apre, che l\'episodio sia nuovo o già visto', () => {
+  assert.deepEqual(breve(successivo(file, uno(24), serie)), [25, 25, null])
+  assert.deepEqual(breve(successivo(file, uno(25), serie)), [26, 26, null])
 })
 
-test('l\'episodio che fa avanzare la lista deve prima risultare visto', () => {
-  assert.equal(dopo(file, uno(26), { stato: 'in_corso', episodio: 25 }), null)
-  assert.equal(dopo(file, uno(24), { stato: 'in_corso', episodio: 23 }), null)
-  assert.equal(dopo(file, uno(24), { stato: 'in_corso', episodio: 24 })?.episodio, 25)
+test('ultimo episodio', () => {
+  assert.deepEqual(breve(successivo(file, uno(26), serie)), [27, null, 'ultimo'])
+  // Il totale può non essere ancora annunciato: allora non si può dire che sia l'ultimo.
+  assert.deepEqual(breve(successivo(file, uno(26), { episodi: null, usciti: null })), [27, null, 'assente'])
 })
 
-test('niente da proporre: ultimo episodio, un buco nei file, speciali', () => {
-  assert.equal(dopo(file, uno(26), { stato: 'completato', episodio: 26 }), null)
-  assert.equal(dopo([uno(1), uno(3)], uno(1), { stato: 'completato', episodio: 3 }), null)
-  assert.equal(dopo(file, uno(23.5), { stato: 'completato', episodio: 26 }), null)
+test('non ancora uscito, oppure uscito ma senza file', () => {
+  assert.deepEqual(breve(successivo([uno(11)], uno(11), { episodi: 12, usciti: 11 })), [12, null, 'non_uscito'])
+  assert.deepEqual(breve(successivo([uno(11)], uno(11), { episodi: 12, usciti: 12 })), [12, null, 'assente'])
+  assert.deepEqual(breve(successivo([uno(11)], uno(11), { episodi: 12, usciti: null })), [12, null, 'assente'])
+  assert.deepEqual(breve(successivo([uno(1), uno(3)], uno(1), { episodi: 3, usciti: 3 })), [2, null, 'assente'])
+})
+
+test('il file conta più del calendario, che può essere in ritardo', () => {
+  assert.deepEqual(breve(successivo([uno(11), uno(12)], uno(11), { episodi: 12, usciti: 11 })), [12, 12, null])
+  assert.deepEqual(breve(successivo([uno(12), uno(13)], uno(12), { episodi: 12, usciti: 12 })), [13, 13, null])
+})
+
+test('solo sul PC, oppure in un formato che il browser non apre', () => {
+  assert.deepEqual(breve(successivo([uno(1)], uno(1), { ...serie, pc: [1, 2] })), [2, null, 'pc'])
+  assert.deepEqual(breve(successivo([uno(1), uno(2, 2, false)], uno(1), { ...serie, pc: [2] })), [2, null, 'formato'])
+})
+
+test('finché i file non si conoscono non si inventa un motivo', () => {
+  assert.deepEqual(breve(successivo('cerco', uno(24), serie)), [25, null, 'cerco'])
+  assert.deepEqual(breve(successivo('ignoto', uno(24), serie)), [25, null, 'ignoto'])
+  // Dopo l'ultimo non c'è niente da cercare.
+  assert.deepEqual(breve(successivo('ignoto', uno(26), serie)), [27, null, 'ultimo'])
 })
 
 test('un file con più episodi si salta per intero, da qualunque suo episodio si parta', () => {
-  // Compare una volta per ogni episodio che contiene.
-  const doppi = [uno(1), { episodio: 2, da: 2, fino: 3 }, { episodio: 3, da: 2, fino: 3 }, uno(4)]
-  assert.equal(dopo(doppi, uno(2), { stato: 'completato', episodio: 4 })?.episodio, 4)
-  assert.deepEqual(dopo(doppi, uno(1), { stato: 'completato', episodio: 4 }), { episodio: 2, da: 2, fino: 3 })
+  const doppi = [uno(1), uno(2, 3), uno(3, 3), uno(4)]
+  // Aperto dal secondo pezzo o dal primo, senza sapere che il file va oltre.
+  assert.deepEqual(breve(successivo(doppi, uno(2), { episodi: 4, usciti: 4 })), [4, 4, null])
+  assert.deepEqual(breve(successivo(doppi, uno(2, 3), { episodi: 4, usciti: 4 })), [4, 4, null])
+  assert.equal(successivo(doppi, uno(1), { episodi: 4, usciti: 4 }).file?.fino, 3)
+})
+
+test('dopo un riepilogo o uno speciale si riprende dall\'episodio seguente', () => {
+  assert.deepEqual(breve(successivo(file, uno(23.5), serie)), [24, 24, null])
 })

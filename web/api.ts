@@ -49,6 +49,8 @@ export interface Anime {
 export type Dati = Pick<Anime, 'titolo' | 'tipo' | 'formato' | 'episodi' | 'stagioni' | 'anno' | 'copertina'>
 
 export type Luogo = 'locale' | 'archivio'
+/** Un file da guardare. `nas`: la copia che si apre nel browser; `web`: falso se il browser non legge il formato. */
+export interface DaGuardare { id: number; luogo: Luogo; nas: number | null; web?: boolean }
 export const nomeLuogo: Record<Luogo, string> = { locale: 'Locale', archivio: 'NAS' }
 
 /** `sigla`: sulle copertine e nella lista. Il giapponese sottotitolato è il caso normale e da solo non si scrive. */
@@ -87,9 +89,7 @@ export interface Visione {
   /** Episodi sul NAS che nel browser non si aprono, sono muti o dipendono dal dispositivo. Assente finché il server non viene riavviato. */
   problemi?: { chiusi: number; muti: number; forse: number } | null
   /** File del prossimo episodio da vedere, se c'è. */
-  /** `nas`: lo stesso episodio sul NAS, che si vede anche dal telefono e da fuori casa. */
-  prossimo: { id: number; luogo: Luogo; nas: number | null; fino?: number } | null
-  link: { sito: string; nome: string; url: string }[]
+  prossimo: DaGuardare & { fino?: number } | null
   /** Punto in cui si è interrotto il prossimo episodio, in secondi. */
   ripresa: { secondi: number; durata: number } | null
   /** Ultimo episodio uscito da meno di 7 giorni e non ancora visto. */
@@ -130,6 +130,8 @@ export interface DatiScheda {
   relazioni: Relazione[]
   /** Un file con più episodi compare una volta per ciascuno: `da` e `fino` sono il primo e l'ultimo. */
   file: { id: number; luogo: Luogo; episodio: number; da?: number; fino?: number; nome: string }[]
+  /** Il file migliore per il browser, episodio per episodio. Assente finché il server sul NAS non viene riavviato. */
+  sulNas?: { numero: number; fino: number; web: boolean; file: number }[]
   /** Riepiloghi e speciali senza numero proprio ("13R"): si vedono dopo l'episodio indicato e non contano. Assente finché il server sul NAS non viene riavviato. */
   riepiloghi?: { id: number; luogo: Luogo; episodio: number; nome: string }[]
   /** Altri file dello stesso episodio. */
@@ -140,7 +142,9 @@ export interface DatiScheda {
   problemi?: { esito: 'chiuso' | 'muto' | 'forse'; motivo: string; episodi: string; quanti: number; cartelle: string[] }[]
   /** Lingue trovate nei file. `senza`: episodi di cui si conosce la lingua, ma non è questa. */
   tracce?: { totale: number; noti: number; lingue: { id: Lingua; episodi: string; quanti: number; senza: string; quantiSenza: number }[] }
-  /** File in cartelle che l'app non modifica. */
+  /** Film e serie in una cartella aggiuntiva modificabile: si possono rinominare. */
+  rinominaVideo?: boolean
+  /** Tutti i file sono nelle cartelle aggiuntive: non si spostano. */
   soloLettura?: boolean
   /** File collegati uno per uno, fuori dal loro gruppo. */
   singoli: { id: number; nome: string; episodio: number }[]

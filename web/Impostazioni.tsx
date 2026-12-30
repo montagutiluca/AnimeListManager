@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { chiama, tempo } from './api.ts'
 import { Finestra, useAzione } from './Pannelli.tsx'
 import { Icona } from './Icone.tsx'
+import { Pezzo } from './Pezzo.tsx'
 import { TELEFONO, scegliSchermo, useSchermo } from './schermo.ts'
 import type { StatoAccesso } from './Ingresso.tsx'
 
@@ -14,7 +15,7 @@ interface Dati {
   anime: number; conSinossi: number; conEpisodi: number
 }
 
-export function Impostazioni({ chiudi, carica, anilist }: { chiudi: () => void; carica: () => Promise<void>; anilist: () => void }) {
+export function Impostazioni({ chiudi, carica, anilist, confronta }: { confronta: () => void; chiudi: () => void; carica: () => Promise<void>; anilist: () => void }) {
   const [dati, setDati] = useState<Dati | null>(null)
   const [chiave, setChiave] = useState('')
   const [accesso, setAccesso] = useState<StatoAccesso | null>(null)
@@ -60,8 +61,9 @@ export function Impostazioni({ chiudi, carica, anilist }: { chiudi: () => void; 
   }
   return (
     <Finestra titolo="Impostazioni" chiudi={chiudi}>
-      <section>
-        <h3>Schede in italiano</h3>
+      {errore}
+      <Pezzo titolo="Schede in italiano" aperto={dati !== null && !dati.tmdb.presente} grave={Boolean(dati?.tmdb.errore)}
+        stato={dati ? dati.tmdb.errore ? 'Aggiornamento interrotto' : inCorso ? 'Scarico i testi…' : dati.tmdb.presente ? 'Chiave TMDB attiva' : 'Serve la chiave TMDB' : undefined}>
         <p>Sinossi ed episodi in italiano arrivano da TMDB, che richiede una chiave personale gratuita.</p>
         {dati && !dati.tmdb.presente && (
           <ol className="passi">
@@ -76,7 +78,6 @@ export function Impostazioni({ chiudi, carica, anilist }: { chiudi: () => void; 
           </label>
           <button className="primario" disabled={occupato || !chiave.trim()}>Salva</button>
         </form>
-        {errore}
         {dati?.tmdb.presente && <>
           <p className="riuscito">Chiave salvata nell'app.</p>
           {inCorso
@@ -94,32 +95,28 @@ export function Impostazioni({ chiudi, carica, anilist }: { chiudi: () => void; 
           </div>
         </>}
         <p className="tenue">Questo prodotto usa l'API di TMDB ma non è approvato né certificato da TMDB.</p>
-      </section>
-      <section>
-        <h3>Audio, video e lingue dei file</h3>
+      </Pezzo>
+      <Pezzo titolo="Audio, video e lingue dei file" grave={Boolean(web?.errore)} stato={web ? web.errore ? 'Elenco non letto' : web.letto_il ? `Elenco aggiornato ${tempo(web.letto_il)}` : 'Nessun elenco' : undefined}>
         <p>VideoOptimizer sa quali file nel browser sono muti o non si aprono, e in che lingua sono le tracce. A ogni «Aggiorna scansione e report» consegna l'elenco all'app, che lo legge da sola entro un minuto.</p>
         {web?.letto_il ? <>
           <p role="status">{web.chiusi + web.muti + web.forse === 0 ? 'Nessun file da convertire' : [`${web.chiusi} file non si aprono`, `${web.muti} senza audio`, web.forse > 0 && `${web.forse} dipendono dal dispositivo`].filter(Boolean).join(', ')}.</p>
           <p className="tenue">Elenco aggiornato {tempo(web.letto_il)}. Nella lista li trovi con il filtro Dove, «Da convertire per il browser».</p>
         </> : web && !web.errore && <p className="tenue">Non è ancora arrivato nessun elenco: in VideoOptimizer va indicata la cartella dei dati dell'app.</p>}
         {web?.errore && <p className="errore" role="alert">L'ultimo elenco non è stato letto: {web.errore}</p>}
-      </section>
-      <section>
-        <h3>AniList</h3>
+      </Pezzo>
+      <Pezzo titolo="AniList" stato="Lista uguale da tutte e due le parti">
         <p>Tiene uguali la tua lista qui e quella su AniList: un episodio segnato da una parte arriva anche dall'altra.</p>
         <div className="azioni"><button onClick={anilist}><Icona nome="ripeti" />Apri AniList</button></div>
-      </section>
-      {pc?.serve && !TELEFONO && <section>
-        <h3>Video da questo computer</h3>
+      </Pezzo>
+      {pc?.serve && !TELEFONO && <Pezzo titolo="Video da questo computer" stato="Nel browser; VLC di riserva">
         <fieldset className="schermi">
-          <legend>Quando premi Guarda, il video si apre</legend>
-          <label><input type="radio" name="schermo" checked={schermo === 'qui'} onChange={() => scegliSchermo('qui')} /><span>Qui, nel browser<small>Per il portatile, anche fuori casa. Solo file sul NAS.</small></span></label>
-          <label><input type="radio" name="schermo" checked={schermo === 'vlc'} onChange={() => scegliSchermo('vlc')} /><span>In VLC su {pc.nome ?? 'PC di casa'}<small>Per il PC dove gira l'aiutante. Apre anche i file che stanno solo sul PC.</small></span></label>
+          <legend>I video si aprono nel browser. «Apri in VLC» lo apre</legend>
+          <label><input type="radio" name="schermo" checked={schermo === 'qui'} onChange={() => scegliSchermo('qui')} /><span>Su questo computer<small>Per il portatile, anche fuori casa. Si scarica un piccolo file che apre il video in VLC. Solo file sul NAS.</small></span></label>
+          <label><input type="radio" name="schermo" checked={schermo === 'vlc'} onChange={() => scegliSchermo('vlc')} /><span>Su {pc.nome ?? 'PC di casa'}<small>Per il PC dove gira l'aiutante. Apre anche i file che stanno solo sul PC.</small></span></label>
         </fieldset>
         <p className="tenue">La scelta vale solo per questo browser.</p>
-      </section>}
-      {pc?.serve && <section>
-        <h3>Collegamento con il PC</h3>
+      </Pezzo>}
+      {pc?.serve && <Pezzo titolo="Collegamento con il PC" stato={!pc.nome ? 'Nessun PC collegato' : pc.collegato ? `${pc.nome}: collegato` : `${pc.nome}: spento`}>
         <p>L'aiutante sul PC apre i video in VLC e le cartelle, e comunica l'elenco dei file della sua cartella.</p>
         {pc.nome && <p className={pc.collegato ? 'riuscito' : 'tenue'} role="status">{pc.nome}: {pc.collegato ? 'collegato' : 'spento, oppure aiutante chiuso'}</p>}
         {codice && <ol className="passi">
@@ -130,9 +127,8 @@ export function Impostazioni({ chiudi, carica, anilist }: { chiudi: () => void; 
           <button disabled={occupato} onClick={() => esegui(async () => setCodice((await chiama<{ codice: string }>('POST', '/aiutante/codice')).codice))}>{pc.nome ? 'Collega un altro PC al suo posto' : 'Crea un codice'}</button>
           {pc.nome && <button disabled={occupato} onClick={() => esegui(async () => { await chiama('DELETE', '/aiutante'); await leggiPc() })}>Scollega</button>}
         </div>
-      </section>}
-      {accesso?.attivo && <section>
-        <h3>Accesso</h3>
+      </Pezzo>}
+      {accesso?.attivo && <Pezzo titolo="Accesso" stato="Password e uscita">
         <form onSubmit={cambiaPassword} className="modulo">
           <label>Password attuale<input type="password" name="attuale" autoComplete="current-password" required maxLength={200} /></label>
           <label>Nuova password (almeno 10 caratteri)<input type="password" name="nuova" autoComplete="new-password" required minLength={10} maxLength={200} /></label>
@@ -142,7 +138,11 @@ export function Impostazioni({ chiudi, carica, anilist }: { chiudi: () => void; 
           </div>
         </form>
         {notaAccesso && <p className="riuscito" role="status">{notaAccesso}</p>}
-      </section>}
+      </Pezzo>}
+      <Pezzo titolo="Confronta con AnimeWorld" stato="Da un file XML">
+        <p>Legge la lista scaricata da AnimeWorld e mostra le differenze con questa.</p>
+        <div className="azioni"><button onClick={confronta}><Icona nome="confronta" />Apri il confronto</button></div>
+      </Pezzo>
     </Finestra>
   )
 }

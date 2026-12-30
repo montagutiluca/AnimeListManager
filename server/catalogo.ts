@@ -6,9 +6,11 @@ import type { Esito } from './compatibilita.ts'
 import type { DB } from './db.ts'
 import { ErroreDati } from './errori.ts'
 import { leggiLingue, type Lingua } from './lingue.ts'
+import { episodiUsciti } from './lista.ts'
 import { elencaEpisodi, leggiStagioni, type Stagione } from './stagioniVideo.ts'
 import { TITOLO } from './titoli.ts'
 import { testiDi } from './tmdb.ts'
+import { ultimoSuiSiti } from './uscite.ts'
 
 /*
  * Ciò che gli ospiti possono vedere: titoli nella lista dell'amministratore, con file sul NAS, non nascosti.
@@ -89,13 +91,15 @@ export const presenti = (db: DB, ids: number[]): Map<number, Presente[]> =>
 
 const esitoDi = (e: Presente): Esito | null => (e.web ? e.avviso : 'chiuso')
 
-/** Per la lista dell'amministratore: quanti episodi sul NAS nel browser non vanno, e come. */
-export function conProblemi<V extends { anime_id: number }>(db: DB, visioni: V[]) {
+type Prossimo = { nas: number | null } | null
+/** Per la lista dell'amministratore: quanti episodi sul NAS nel browser non vanno, e come. Del prossimo, il file da aprire e se il browser lo legge. */
+export function conProblemi<V extends { anime_id: number; episodio: number; prossimo: Prossimo }>(db: DB, visioni: V[]) {
   const tutti = presenti(db, visioni.map((v) => v.anime_id))
   return visioni.map((v) => {
     const n = { chiusi: 0, muti: 0, forse: 0 }
     for (const e of tutti.get(v.anime_id) ?? []) { const x = esitoDi(e); if (x) n[x === 'chiuso' ? 'chiusi' : x === 'muto' ? 'muti' : 'forse']++ }
-    return { ...v, problemi: n.chiusi || n.muti || n.forse ? n : null }
+    const p = v.prossimo?.nas ? tutti.get(v.anime_id)?.find((e) => e.numero === v.episodio + 1) : undefined
+    return { ...v, prossimo: v.prossimo && { ...v.prossimo, ...(p && { nas: p.file, web: p.web }) }, problemi: n.chiusi || n.muti || n.forse ? n : null }
   })
 }
 
@@ -117,6 +121,17 @@ export function problemiDi(db: DB, id: number) {
     .map(({ numeri, cartelle, ...g }) => ({ ...g, episodi: stagioni ? elencaEpisodi(stagioni, numeri) : intervalli(numeri), quanti: numeri.length, cartelle: [...cartelle] }))
 }
 
+/** Episodi usciti, per dire se quello dopo manca perché non c'è ancora. null: non si sa. */
+function usciti(db: DB, id: number): number | null {
+  const a = db.prepare('SELECT tipo, episodi, stato_uscita, prossimo_ep, prossimo_il FROM anime WHERE id = ?').get(id) as { tipo: string } & Parameters<typeof episodiUsciti>[0]
+  if (a.tipo !== 'anime') return a.episodi
+  const [calendario, siti] = [episodiUsciti(a), ultimoSuiSiti(db, id)]
+  return siti === null ? calendario : Math.max(calendario ?? 0, siti)
+}
+
+/** Per il lettore dell'amministratore: il file che il browser apre meglio, episodio per episodio. */
+export const sulNas = (db: DB, id: number) => (presenti(db, [id]).get(id) ?? []).map(({ numero, fino, web, file }) => ({ numero, fino, web, file }))
+
 /** Scheda di un titolo. `sempre`: anche se non è più nel catalogo, perché sta nella lista di chi la chiede. */
 export function schedaOspite(db: DB, id: number, sempre = false) {
   const v = visibili(db, id).get(id)
@@ -124,7 +139,7 @@ export function schedaOspite(db: DB, id: number, sempre = false) {
   const testi = testiDi(db, id)
   const nomi = new Map((testi.episodi as { numero: number; titolo: string | null }[]).map((e) => [e.numero, e.titolo]))
   return {
-    ...leggiTitoli(db, [id]).get(id)!, web: v?.web ?? false, disponibile: v !== undefined, sinossi: testi.sinossi, sinossiInglese: testi.sinossiInglese,
+    ...leggiTitoli(db, [id]).get(id)!, web: v?.web ?? false, disponibile: v !== undefined, usciti: usciti(db, id), sinossi: testi.sinossi, sinossiInglese: testi.sinossiInglese,
     presenti: v ? (presenti(db, [id]).get(id) ?? []).map(({ numero, fino, web, avviso }) => ({ numero, fino, web, avviso, titolo: nomi.get(numero) ?? null })) : [],
   }
 }

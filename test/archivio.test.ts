@@ -126,18 +126,21 @@ test('ignora, ripristina e cartella non raggiungibile', async () => {
   assert.equal(p.aperti.length, 0)
 })
 
-test('link: percorso separato dal dominio, che si aggiorna per tutti', async () => {
-  const p = await prepara({}, [media(1, 'Alfa', 12), media(2, 'Beta', 12)])
-  const salva = (i: number, url: string) => p.chiama('PUT', `/anime/${p.id[i].anime}/link`, { url })
-  assert.equal((await salva(0, 'https://www.animeworld.ac/play/alfa.AbC/xYz')).dominio, null)
-  assert.equal((await p.voce(0)).link[0].url, 'https://www.animeworld.ac/play/alfa.AbC')
-  assert.equal((await salva(1, 'https://www.animeworld.so/play/beta.DeF')).dominio, 'www.animeworld.so')
-  assert.equal((await p.voce(0)).link[0].url, 'https://www.animeworld.so/play/alfa.AbC')
-  for (const cattivo of ['javascript:alert(1)', 'https://animeworld.ac.esempio.com/play/x', 'https://www.animeworld.ac/', 'ciao']) {
-    assert.equal((await salva(0, cattivo)).codice, 400, cattivo)
+test('siti: l\'indirizzo si corregge a mano e vale per la ricerca', async () => {
+  const p = await prepara({}, [media(1, 'Alfa', 12)])
+  const cerca = async () => (await p.chiama('GET', `/anime/${p.id[0].anime}`)).siti.find((s: { id: string }) => s.id === 'animeworld').cerca
+  assert.match(await cerca(), /^https:\/\/www\.animeworld\.ac\//)
+  // Va bene il nome da solo oppure un indirizzo copiato dal browser.
+  for (const [testo, atteso] of [['www.animeworld.so', 'www.animeworld.so'], ['https://animeworld.tv/play/x?a=1', 'animeworld.tv']]) {
+    const r = await p.chiama('PUT', '/siti/animeworld', { indirizzo: testo })
+    assert.equal(r.siti.find((s: { id: string }) => s.id === 'animeworld').dominio, atteso)
+    assert.ok((await cerca()).startsWith(`https://${atteso}/`))
   }
-  await p.chiama('DELETE', `/anime/${p.id[0].anime}/link/animeworld`)
-  assert.deepEqual((await p.voce(0)).link, [])
+  for (const cattivo of ['javascript:alert(1)', 'animeworld.ac.esempio.com', 'https://animeunity.cv', 'ciao', '', 'https://utente:segreto@']) {
+    assert.equal((await p.chiama('PUT', '/siti/animeworld', { indirizzo: cattivo })).codice, 400, cattivo)
+  }
+  assert.equal((await p.chiama('PUT', '/siti/altro', { indirizzo: 'www.altro.it' })).codice, 400)
+  assert.ok((await cerca()).startsWith('https://animeworld.tv/'))
 })
 
 test('abbinamento: le stagioni aggiunte dopo prendono gli episodi rimasti fuori', async () => {

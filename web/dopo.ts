@@ -1,11 +1,21 @@
-import type { Stato } from './api.ts'
+/** Un episodio sul NAS. `web`: il browser lo apre. */
+export interface SulNas { episodio: number; fino: number; web: boolean }
+export type Perche = 'cerco' | 'ignoto' | 'ultimo' | 'non_uscito' | 'assente' | 'pc' | 'formato'
+export interface Successivo<T> { episodio: number; file: T | null; perche: Perche | null }
 
 /**
- * Il file da proporre alla fine di un episodio, anche quando lo si riguarda.
- * Se l'episodio aperto è quello che fa avanzare la lista, prima deve risultare visto: passando oltre, la lista resterebbe indietro.
+ * L'episodio dopo quello aperto: il file, oppure perché non si può aprire.
+ * `file`: "cerco" finché non si conoscono, "ignoto" se non si è riusciti a leggerli. `pc`: episodi che stanno anche o solo sul PC.
  */
-export function dopo<T extends { episodio: number; fino?: number }>(file: T[], aperto: { episodio: number; fino: number }, punto: { stato: Stato; episodio: number }): T | null {
-  if (!Number.isInteger(aperto.episodio) || (punto.stato !== 'completato' && aperto.episodio === punto.episodio + 1)) return null
-  const ultimo = Math.max(aperto.fino, file.find((f) => f.episodio === aperto.episodio)?.fino ?? 0)
-  return file.find((f) => f.episodio === ultimo + 1) ?? null
+export function successivo<T extends SulNas>(file: T[] | 'cerco' | 'ignoto', aperto: { episodio: number; fino: number }, serie: { episodi: number | null; usciti: number | null; pc?: number[] }): Successivo<T> {
+  const noti = typeof file === 'string' ? [] : file
+  // Un file con più episodi si salta per intero; dopo un riepilogo (13,5) viene il 14.
+  const episodio = Math.floor(Math.max(aperto.fino, noti.find((f) => f.episodio === aperto.episodio)?.fino ?? 0)) + 1
+  const suo = noti.find((f) => f.episodio === episodio)
+  if (suo) return suo.web ? { episodio, file: suo, perche: null } : { episodio, file: null, perche: 'formato' }
+  const perche = serie.episodi !== null && episodio > serie.episodi ? 'ultimo'
+    : typeof file === 'string' ? file
+    : serie.pc?.includes(episodio) ? 'pc'
+    : serie.usciti !== null && episodio > serie.usciti ? 'non_uscito' : 'assente'
+  return { episodio, file: null, perche }
 }

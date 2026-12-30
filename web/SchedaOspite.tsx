@@ -2,18 +2,19 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { STATI, chiama, data, infoAnime, nomeEpisodi, nomeLingua, sigla, tratto, unico, type Stato } from './api.ts'
 import { Punto } from './Altri.tsx'
 import { Icona, Romaji } from './Icone.tsx'
-import { FUORI_NAS, Guarda, Punti, type Azioni, type Mia, type Titolo, type VoceInsieme } from './Ospite.tsx'
-import { Finestra, Sinossi, useAzione } from './Pannelli.tsx'
+import { FUORI_NAS, Guarda, Punti, seTorna, type Azioni, type Mia, type Titolo, type VoceInsieme } from './Ospite.tsx'
+import { Finestra, useAzione } from './Pannelli.tsx'
+import { APunto, Pezzo } from './Pezzo.tsx'
 
 interface Presente { numero: number; fino: number; web: boolean; avviso?: 'muto' | 'forse' | null; titolo: string | null }
 interface Dettagli extends Titolo { disponibile: boolean; sinossi: string | null; sinossiInglese: boolean; presenti: Presente[] }
 
-export function SchedaOspite({ id, fonte, noto, mia, insieme, azioni, chiudi, ricarica, messaggio, noteSalvate, tolto }: {
+export function SchedaOspite({ id, fonte, noto, mia, insieme, azioni, chiudi, ricarica, messaggio, noteSalvate }: {
   id: number; fonte: string
   /** Ciò che si sa già dalla lista, per non aprire una finestra vuota. */
   noto: Titolo | undefined
   mia: Mia | null; insieme: VoceInsieme | null; azioni: Azioni; chiudi: () => void; ricarica: () => Promise<void>; messaggio: ReactNode
-  noteSalvate: (note: string) => void; tolto: (t: Titolo) => void
+  noteSalvate: (note: string) => void
 }) {
   const [d, setD] = useState<Dettagli | null>(null)
   const { errore, occupato, esegui } = useAzione(ricarica)
@@ -40,22 +41,17 @@ export function SchedaOspite({ id, fonte, noto, mia, insieme, azioni, chiudi, ri
         </div>
       </div>
       {errore}
-      {insieme && <section><h3>A che punto siete</h3><Punti v={insieme} azioni={azioni} /></section>}
-      <section>
-        <h3>Guarda</h3>
-        {!d ? !errore && <p role="status">Carico gli episodi…</p> : <>
-          {titolo && !unico(t) && <p>Episodio {sigla(t, n)}: {titolo}</p>}
-          <div className="azioni">
-            {insieme && !d.disponibile ? <p className="tenue">{FUORI_NAS}</p> : <Guarda t={d} mia={punto ?? null} disponibile={d.disponibile} prossimo={episodio(n)} primo={episodio(1)} azioni={azioni} />}
-            {!mia && (d.disponibile || insieme) && <button onClick={() => azioni.aggiungi(t)}><Icona nome="piu" />Da guardare</button>}
-          </div>
-          {d.disponibile && !unico(t) && d.presenti.length > 0 && <Episodi d={d} visti={punto?.episodio ?? 0} azioni={azioni} />}
-        </>}
-      </section>
-      {d?.sinossi && <Sinossi testo={d.sinossi} inglese={d.sinossiInglese} />}
-      {mia && <>
-        <section>
-          <h3>La tua visione</h3>
+      {punto && <APunto anime={t} episodio={punto.episodio} stato={punto.stato} ripresa={punto.ripresa} />}
+      {insieme && <Punti v={insieme} azioni={azioni} soloLoro={!unico(t)} />}
+      {!d ? !errore && <p role="status">Carico gli episodi…</p> : <>
+        {titolo && !unico(t) && <p>Episodio {sigla(t, n)}: {titolo}</p>}
+        <div className="guarda-riga">
+          {insieme && !d.disponibile ? <p className="tenue">{FUORI_NAS}</p> : <Guarda t={d} mia={punto ?? null} disponibile={d.disponibile} prossimo={episodio(n)} primo={episodio(1)} azioni={azioni} />}
+          {!mia && (d.disponibile || insieme) && <button onClick={() => azioni.aggiungi(t)}><Icona nome="piu" />Da guardare</button>}
+        </div>
+      </>}
+      {mia && (
+        <section aria-label="La tua visione">
           <div className="campi">
             <label>Stato
               <select value={mia.stato} disabled={occupato} onChange={(e) => modifica({ stato: e.target.value as Stato })}>{STATI.map((s) => <option key={s.id} value={s.id}>{s.nome}</option>)}</select>
@@ -70,11 +66,15 @@ export function SchedaOspite({ id, fonte, noto, mia, insieme, azioni, chiudi, ri
           <Note id={id} testo={mia.note} salvate={noteSalvate} />
           <p className="tenue">{[mia.iniziata_il && `Iniziato il ${data(mia.iniziata_il)}`, mia.finita_il && `Finito il ${data(mia.finita_il)}`].filter(Boolean).join(' · ')}</p>
         </section>
+      )}
+      {d?.disponibile && !unico(t) && d.presenti.length > 0 && <Episodi d={d} visti={punto?.episodio ?? 0} azioni={azioni} />}
+      {d?.sinossi && <Pezzo titolo="Trama" stato={d.sinossiInglese ? 'In inglese' : undefined} aperto><p className="sinossi" lang={d.sinossiInglese ? 'en' : undefined}>{d.sinossi}</p></Pezzo>}
+      {mia && (
         <section>
-          <div><button className="pericolo" disabled={occupato} onClick={async () => { if (await esegui(() => chiama('DELETE', `/ospite/lista/${id}`))) { chiudi(); tolto(t) } }}><Icona nome="elimina" />Togli dalla lista</button></div>
-          <p className="tenue">Se lo aggiungi di nuovo, ritrovi episodio, voto e note.</p>
+          <div><button className="pericolo" disabled={occupato} onClick={() => azioni.togli(t)}><Icona nome="elimina" />Togli dalla lista</button></div>
+          <p className="tenue">{seTorna(mia, insieme !== null)}</p>
         </section>
-      </>}
+      )}
       {messaggio}
     </Finestra>
   )
@@ -108,8 +108,7 @@ function Episodi({ d, visti, azioni }: { d: Dettagli; visti: number; azioni: Azi
   }, [])
   const gruppi = d.stagioni?.map((s) => ({ nome: `Stagione ${s.numero}`, file: file.filter((e) => e.numero >= s.primo && e.numero < s.primo + s.episodi) })).filter((g) => g.file.length) ?? [{ nome: 'Episodi', file }]
   return (
-    <details>
-      <summary>Scegli un episodio ({d.presenti.length})</summary>
+    <Pezzo titolo="Episodi" stato={d.presenti.length === 1 ? '1 sul NAS' : `${d.presenti.length} sul NAS`}>
       {gruppi.map((g) => (
         <div key={g.nome} className="episodi-file" role="group" aria-label={g.nome}>
           {d.stagioni && <p>{g.nome}</p>}
@@ -125,7 +124,7 @@ function Episodi({ d, visti, azioni }: { d: Dettagli; visti: number; azioni: Azi
           })}
         </div>
       ))}
-    </details>
+    </Pezzo>
   )
 }
 

@@ -13,12 +13,12 @@ A personal, self-hosted anime list: what you have seen, which episode you are on
 - **List** with five states, ratings, notes, rewatches, and separate progress for each group of friends. Three views, light and dark theme.
 - **Italian details**: titles, synopsis and episode titles from AniList, Wikipedia and TMDB, falling back to English.
 - **Your files**: recognises series, season and episode from file names, suggests the match and lets you confirm it. Shows missing episodes.
-- **Playback** in VLC on the PC, or in the browser on phones and laptops. The episode is marked as seen near the end, with an undo. In the player you choose audio language, subtitles, speed and volume, remembered for each series.
+- **Playback** in the browser, on PC, phone and laptop; VLC as a fallback for formats the browser cannot play. The episode is marked as seen near the end, with an undo. In the player you choose audio language, subtitles, speed and volume, remembered for each series.
 - **Access for friends**, by invitation: they browse the NAS catalogue, watch in the browser and keep their own list, ratings and notes. Episodes watched together move forward for both.
 - **Renaming** with Italian episode titles, and **moving** watched episodes from the PC to the NAS, checked by hash.
 - **New episodes**: badge, dedicated page and Windows notification.
 - **Missing seasons** of the series you follow.
-- **Films, TV series, cartoons and more** in their own section, with one card per series and data from TMDB. Extra folders are read-only; home videos are never looked up online.
+- **Films, TV series, cartoons and more** in their own section, with one card per series and data from TMDB. Extra folders are read-only unless you allow renaming files; home videos are never looked up online.
 - **Yearly statistics.**
 - **Two-way AniList sync.**
 - **Import** from a list exported in MyAnimeList XML format.
@@ -61,7 +61,7 @@ Next steps, NAS setup and daily use: **[user guide](docs/guide.en.md)**.
 
 ## Development
 
-`npm test` runs the tests, `npm run check` checks the types. Code, comments and the design documents ([1.0](PROGETTO.md), [2.0](PROGETTO-2.0.md)) are in Italian.
+`npm run verifica` checks types, tests, build and pages in a real browser (needs Edge or Chrome); `npm test` runs only the tests, `npm run check` only the types. Code, comments and the design documents ([1.0](PROGETTO.md), [2.0](PROGETTO-2.0.md)) are in Italian.
 
 | Folder | Content |
 |---|---|

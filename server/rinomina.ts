@@ -167,7 +167,7 @@ export async function anteprima(db: DB, disco: Disco, animeId: number, o: { seri
     }]
   })
   const u = db.prepare(`SELECT r.lotto, r.fatta_il AS quando, count(*) AS file FROM rinomina r WHERE r.anime_id = ? AND r.annullata = 0
-    AND r.lotto NOT IN (SELECT lotto FROM riordino) AND EXISTS (SELECT 1 FROM file f WHERE f.luogo = r.luogo AND f.percorso = r.a)
+    AND substr(r.da, 1, 1) <> '@' AND r.lotto NOT IN (SELECT lotto FROM riordino) AND EXISTS (SELECT 1 FROM file f WHERE f.luogo = r.luogo AND f.percorso = r.a)
     GROUP BY r.lotto ORDER BY r.lotto DESC LIMIT 1`).get(animeId) as { lotto: number; quando: number; file: number } | undefined
   return { righe, aPosto, incollati: titoliIncollati(db, animeId), ultima: u ?? null }
 }

@@ -64,11 +64,12 @@ export function creaPonte(percorso: string) {
   }
 
   /** Il NAS legge da sé il proprio archivio; tutto il resto passa dal PC. */
-  function disco(archivio: string, altre: Record<string, string> = {}): Disco {
-    const qui = discoDiretto({ locale: '', archivio }, undefined, undefined, undefined, altre)
+  function disco(archivio: string, altre: Record<string, string> = {}, scrivi: string[] = []): Disco {
+    const qui = discoDiretto({ locale: '', archivio }, undefined, undefined, undefined, altre, scrivi)
     return {
       percorsi: RADICI_PC,
       altre: qui.altre,
+      scrivibili: qui.scrivibili,
       diretto: (l, p) => (l === 'archivio' ? qui.diretto(l, p) : null),
       leggi: async (l, altra) => l === 'archivio' ? qui.leggi(l, altra)
         : (await chiedi<string[]>({ tipo: 'leggi', luogo: l }, 60).catch((e) => { throw collegato() ? e : new Error(PC_ASSENTE) })).map(daPc),

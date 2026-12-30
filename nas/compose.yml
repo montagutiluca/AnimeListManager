@@ -24,12 +24,14 @@ services:
       ALM_ARCHIVIO: /cartoni
       # Facoltativo: cartelle di film e telefilm, per la sezione Altri video. Vanno anche tra i volumi.
       ALM_ALTRI: Film=/film,Telefilm=/telefilm
+      # Facoltativo: in quali di queste cartelle l'app può rinominare i file. Va tolto anche ":ro" dal volume.
+      # ALM_ALTRI_SCRIVI: Film,Telefilm
     volumes:
       - /share/Container/anime-list-manager/app:/app:ro
       - /share/Container/anime-list-manager/dati:/dati
       # Scrittura necessaria per rinominare i file e per lo spostamento degli episodi visti.
       - /share/Anime:/cartoni
-      # In sola lettura: l'app non può modificarle.
+      # In sola lettura: l'app non può modificarle. Senza ":ro", e con ALM_ALTRI_SCRIVI, può rinominare i file.
       - /share/Film:/film:ro
       - /share/Telefilm:/telefilm:ro
     read_only: true

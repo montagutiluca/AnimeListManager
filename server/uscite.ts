@@ -159,7 +159,7 @@ export function creaUscite(db: DB, { scarica = scaricaDavvero, pausa = 1500 }: {
       ))).then(() => { db.prepare('DELETE FROM uscita WHERE uscito_il < ?').run(Date.now() - 60 * GIORNO) }).finally(() => { inCorso = null })
       return inCorso
     },
-    stato: () => leggiSiti(db).filter((s) => s.id in FEED).map((s) => ({ nome: s.nome, letto_il: null, errore: null, ...stato.get(s.id) })),
+    stato: () => leggiSiti(db).filter((s) => s.id in FEED).map((s) => ({ id: s.id, nome: s.nome, dominio: new URL(s.base).hostname, letto_il: null, errore: null, ...stato.get(s.id) })),
   }
 }
 export type Uscite = ReturnType<typeof creaUscite>
@@ -167,6 +167,11 @@ export type Uscite = ReturnType<typeof creaUscite>
 interface Riga { anime_id: number; episodio: number; dub: number; uscito_il: number; sito: string; pagina: string }
 
 /** Aggiunge a ogni visione l'ultimo episodio uscito da poco e non ancora visto, nelle lingue in cui la si guarda: con sottotitolato e doppiato insieme vale il primo che esce. */
+/** L'ultimo episodio sottotitolato visto sui siti: il calendario di AniList può essere in ritardo. */
+export const ultimoSuiSiti = (db: DB, animeId: number) => (db.prepare(`SELECT max(u.episodio) AS n
+  FROM uscita u JOIN serie_sito s ON s.sito = u.sito AND s.serie = u.serie JOIN anime a ON a.anilist_id = s.anilist_id OR (s.anilist_id IS NULL AND a.mal_id = s.mal_id)
+  WHERE a.id = ? AND s.dub = 0 AND (a.episodi IS NULL OR u.episodio <= a.episodi)`).get(animeId) as { n: number | null }).n
+
 export function conUscite<V extends {
   anime_id: number; stato: string; episodio: number; lingue: string[]
   anime: { episodi: number | null; usciti: number | null; stato_uscita: string | null }

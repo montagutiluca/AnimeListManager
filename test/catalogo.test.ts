@@ -130,3 +130,34 @@ test('una scheda rimasta solo a un ospite si può rimettere nella propria lista'
   db.exec('DELETE FROM visione WHERE anime_id = 2')
   assert.equal((await altri.crea(nuovo)).animeId, 2)
 })
+
+test('per l\'episodio successivo: il file migliore sul NAS e quanti episodi sono usciti', async (t) => {
+  const { db, titolo, admin, giulia } = casa(t)
+  titolo(1, 'Alfa', { episodi: 12, file: ['a mkv 1', 'a avi 2', 'l mkv 3'] })
+  db.exec("UPDATE anime SET stato_uscita = 'RELEASING', prossimo_ep = 5, prossimo_il = 32503680000000 WHERE id = 1")
+  const a = (await admin('GET', '/anime/1')).dati
+  assert.deepEqual(a.sulNas.map((f: { numero: number; fino: number; web: boolean }) => [f.numero, f.fino, f.web]), [[1, 1, true], [2, 2, false]])
+  assert.ok(a.sulNas.every((f: { file: number }) => a.file.some((x: { id: number }) => x.id === f.file)))
+  const g = (await giulia('GET', '/ospite/titoli/1')).dati
+  assert.equal(g.usciti, 4)
+  // Agli ospiti nessun numero di file.
+  assert.equal('file' in g.presenti[0], false)
+  // Il sito può arrivare prima del calendario di AniList.
+  db.exec("INSERT INTO serie_sito (sito, serie, nome, dub, anilist_id) VALUES ('animeworld', 's', 'Alfa', 0, 1); INSERT INTO uscita (sito, serie, episodio, uscito_il, pagina) VALUES ('animeworld', 's', 5, 1, '/x')")
+  assert.equal((await giulia('GET', '/ospite/titoli/1')).dati.usciti, 5)
+})
+
+test('lista: del prossimo episodio si sa se il browser lo apre, e quale file conviene', async (t) => {
+  const c = casa(t)
+  c.titolo(1, 'Avi e mp4', { file: ['a avi 2', 'a mp4 2'] })
+  c.titolo(2, 'Solo avi', { file: ['l mp4 2', 'a avi 2'] })
+  c.titolo(3, 'Solo PC', { file: ['l mp4 2'] })
+  const { dati } = await c.admin('GET', '/lista')
+  const p = (id: number) => dati.visioni.find((v: { anime_id: number }) => v.anime_id === id).prossimo
+  const nome = (id: number) => (c.db.prepare('SELECT percorso FROM file WHERE id = ?').get(id) as { percorso: string }).percorso
+  assert.match(nome(p(1).nas), /mp4$/)
+  assert.equal(p(1).web, true)
+  assert.match(nome(p(2).nas), /avi$/)
+  assert.equal(p(2).web, false)
+  assert.deepEqual([p(3).nas, p(3).luogo], [null, 'locale'])
+})

@@ -11,12 +11,12 @@ Una lista di anime personale, che tieni in casa tua: che cosa hai visto, a che e
 - **Lista** con cinque stati, voti, note, rewatch e un avanzamento separato per ogni gruppo di amici. Tre viste, tema chiaro e scuro.
 - **Schede in italiano**: titoli, sinossi ed episodi da AniList, Wikipedia e TMDB; dove manca l'italiano resta l'inglese.
 - **I tuoi file**: riconosce serie, stagione ed episodio dal nome, propone l'abbinamento e aspetta la tua conferma. Segnala gli episodi mancanti.
-- **Riproduzione** in VLC sul PC, oppure nel browser su telefono e portatile. L'episodio si segna visto verso la fine, e si può annullare. Nel lettore scegli lingua dell'audio, sottotitoli, velocità e volume, ricordati per ogni serie.
+- **Riproduzione** nel browser, su PC, telefono e portatile; VLC di riserva per i formati che il browser non legge. L'episodio si segna visto verso la fine, e si può annullare. Nel lettore scegli lingua dell'audio, sottotitoli, velocità e volume, ricordati per ogni serie.
 - **Accesso per gli amici**, su invito: sfogliano il catalogo del NAS, guardano dal browser e tengono lista, voti e note propri. Gli episodi visti insieme avanzano per tutti e due.
 - **Rinomina** con i titoli italiani degli episodi e **spostamento** di quelli visti dal PC al NAS, con controllo della copia.
 - **Nuovi episodi**: etichetta, pagina dedicata e notifica di Windows.
 - **Stagioni che mancano** alle serie che segui.
-- **Film, telefilm, cartoni e altro** in una sezione a parte, con una scheda per serie e i dati di TMDB. Le cartelle aggiuntive sono in sola lettura; i video di casa non vengono mai cercati su internet.
+- **Film, telefilm, cartoni e altro** in una sezione a parte, con una scheda per serie e i dati di TMDB. Le cartelle aggiuntive sono in sola lettura, a meno di permettere la rinomina dei file; i video di casa non vengono mai cercati su internet.
 - **Statistiche** per anno.
 - **Sincronizzazione con AniList** nei due versi.
 - **Importazione** di una lista esportata in formato XML di MyAnimeList.
@@ -59,7 +59,7 @@ Primi passi, installazione sul NAS e uso di tutti i giorni: **[guida d'uso](docs
 
 ## Sviluppo
 
-`npm test` esegue le prove, `npm run check` controlla i tipi. Le scelte di progetto sono in [PROGETTO.md](PROGETTO.md) e, per la versione 2, in [PROGETTO-2.0.md](PROGETTO-2.0.md).
+`npm run verifica` controlla tipi, prove, compilazione e pagine nel browser (serve Edge o Chrome); `npm test` esegue solo le prove, `npm run check` solo i tipi. Che cosa guardare a mano: [docs/prove-a-mano.md](docs/prove-a-mano.md). Le scelte di progetto sono in [PROGETTO.md](PROGETTO.md) e, per la versione 2, in [PROGETTO-2.0.md](PROGETTO-2.0.md).
 
 | Cartella | Contenuto |
 |---|---|

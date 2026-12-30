@@ -33,10 +33,7 @@ export function rotteOspiti(app: FastifyInstance, db: DB, video: { collega(file:
 
   // ---------- Lista personale ----------
   app.get('/api/ospite/lista', async (req) => leggiListaOspite(db, ospiteDi(req)))
-  app.post<{ Body: { id: number } }>('/api/ospite/lista', { bodyLimit, schema: { body: params } }, async (req) => {
-    aggiungi(db, ospiteDi(req), req.body.id)
-    return { ok: true }
-  })
+  app.post<{ Body: { id: number } }>('/api/ospite/lista', { bodyLimit, schema: { body: params } }, async (req) => ({ ok: true, ...aggiungi(db, ospiteDi(req), req.body.id) }))
   app.patch<Id & { Body: ModificaOspite }>('/api/ospite/lista/:id', {
     bodyLimit,
     schema: {

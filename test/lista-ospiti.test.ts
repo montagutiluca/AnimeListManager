@@ -110,14 +110,77 @@ test('un titolo nascosto dopo averlo aggiunto non ha più episodi da guardare', 
   assert.deepEqual([x.disponibile, x.mia.prossimo], [false, null])
 })
 
-test('chi toglie un titolo dalla lista lo ritrova com\'era se lo aggiunge di nuovo', async (t) => {
+test('un titolo tolto e aggiunto di nuovo torna in "Da guardare" allo stesso episodio, con voto e note', async (t) => {
   const { giulia, lista, sua } = prepara(t)
-  await giulia('POST', '/ospite/lista', { id: 1 })
-  await giulia('PATCH', '/ospite/lista/1', { episodio: 1, voto: 9 })
+  assert.deepEqual((await giulia('POST', '/ospite/lista', { id: 1 })).dati, { ok: true, stato: 'da_guardare', prima: null })
+  await giulia('PATCH', '/ospite/lista/1', { episodio: 1, voto: 9, note: 'mia' })
   assert.equal((await giulia('DELETE', '/ospite/lista/1')).codice, 200)
   assert.deepEqual(await lista(giulia), [])
   assert.equal((await giulia('GET', '/ospite/titoli/1')).dati.mia, null)
   assert.equal((await giulia('PATCH', '/ospite/lista/1', { voto: 2 })).codice, 404)
+  const { stato, prima } = (await giulia('POST', '/ospite/lista', { id: 1 })).dati
+  assert.deepEqual([stato, prima.stato, prima.episodio], ['da_guardare', 'in_corso', 1])
+  assert.deepEqual(await sua(giulia), ['da_guardare', 1, 9, 'mia'])
+})
+
+test('un titolo completato, tolto e aggiunto di nuovo riparte dall\'inizio', async (t) => {
+  const { giulia, mia, sua } = prepara(t)
   await giulia('POST', '/ospite/lista', { id: 1 })
-  assert.deepEqual(await sua(giulia), ['in_corso', 1, 9, ''])
+  await giulia('PATCH', '/ospite/lista/1', { stato: 'completato', voto: 8 })
+  await giulia('DELETE', '/ospite/lista/1')
+  await giulia('POST', '/ospite/lista', { id: 1 })
+  assert.deepEqual(await sua(giulia), ['da_guardare', 0, 8, ''])
+  const m = (await mia(giulia))!
+  assert.deepEqual([m.iniziata_il, m.finita_il, (m.prossimo as { episodio: number }).episodio], [null, null, 1])
+})
+
+test('aggiungere un titolo già in lista non cambia nulla', async (t) => {
+  const { giulia, mia, lista } = prepara(t)
+  await giulia('POST', '/ospite/lista', { id: 1 })
+  await giulia('PATCH', '/ospite/lista/1', { episodio: 2 })
+  const prima = await mia(giulia)
+  assert.deepEqual((await giulia('POST', '/ospite/lista', { id: 1 })).dati, { ok: true, stato: 'in_corso', prima: null })
+  assert.deepEqual(await mia(giulia), prima)
+  assert.equal((await lista(giulia)).length, 1)
+})
+
+test('un titolo "Insieme" tolto e aggiunto di nuovo resta dov\'era', async (t) => {
+  const { giulia, sua, db } = prepara(t)
+  db.exec('INSERT INTO visione_amico (visione_id, amico_id) SELECT id, 1 FROM visione WHERE anime_id = 1')
+  await giulia('GET', '/ospite/lista')
+  await giulia('PATCH', '/ospite/lista/1', { stato: 'completato' })
+  await giulia('DELETE', '/ospite/lista/1')
+  assert.deepEqual((await giulia('POST', '/ospite/lista', { id: 1 })).dati, { ok: true, stato: 'completato', prima: null })
+  assert.deepEqual(await sua(giulia), ['completato', 3, null, ''])
+})
+
+test('il lettore non riporta a "Da guardare", nemmeno un titolo tolto', async (t) => {
+  const { giulia, sua } = prepara(t)
+  await giulia('POST', '/ospite/lista', { id: 1 })
+  await giulia('PATCH', '/ospite/lista/1', { episodio: 1 })
+  await giulia('DELETE', '/ospite/lista/1')
+  for (const secondi of [300, 400]) {
+    await giulia('POST', '/ospite/titoli/1/video', { episodio: 2, secondi, durata: 1400 })
+    assert.deepEqual(await sua(giulia), ['in_corso', 1, null, ''])
+  }
+})
+
+test('annullare un\'aggiunta o una rimozione rimette tutto com\'era', async (t) => {
+  const { giulia, mia, lista } = prepara(t)
+  await giulia('POST', '/ospite/lista', { id: 1 })
+  await giulia('PATCH', '/ospite/lista/1', { stato: 'completato', voto: 8 })
+  const era = (await mia(giulia))!
+  const rimetti = (p: any) => giulia('PUT', '/ospite/lista/1/posizione', { stato: p.stato, episodio: p.episodio, iniziata_il: p.iniziata_il, finita_il: p.finita_il, vista_il: p.vista_il })
+  // Rimozione annullata: si aggiunge e si rimette la posizione.
+  await giulia('DELETE', '/ospite/lista/1')
+  const { prima } = (await giulia('POST', '/ospite/lista', { id: 1 })).dati
+  assert.equal((await rimetti(prima)).codice, 200)
+  assert.deepEqual(await mia(giulia), era)
+  // Aggiunta annullata: la posizione torna prima di togliere, così non si perde.
+  await giulia('DELETE', '/ospite/lista/1')
+  const di = (await giulia('POST', '/ospite/lista', { id: 1 })).dati.prima
+  await rimetti(di)
+  await giulia('DELETE', '/ospite/lista/1')
+  assert.deepEqual(await lista(giulia), [])
+  assert.deepEqual((await giulia('POST', '/ospite/lista', { id: 1 })).dati.prima, prima)
 })

@@ -2,7 +2,7 @@ import { leggiTitoli, presenti, visibili } from './catalogo.ts'
 import { transazione, type DB } from './db.ts'
 import { ErroreDati } from './errori.ts'
 import { annota, insiemi, scrivi, segnato } from './insieme.ts'
-import { calcola, type Modifica, type Posizione } from './lista.ts'
+import { calcola, type Modifica, type Posizione, type Stato } from './lista.ts'
 import { MARGINE, MINIMO } from './riproduzione.ts'
 import { SOGLIA } from './vlc.ts'
 
@@ -72,14 +72,26 @@ export function leggiListaOspite(db: DB, ospite: number) {
   return { titoli: voci.map(({ anime_id, ...v }) => ({ ...titoli.get(anime_id)!, ...v })) }
 }
 
-/** Aggiunge un titolo del catalogo. Se c'era già stato, torna con avanzamento, voto e note di prima. */
-export function aggiungi(db: DB, ospite: number, animeId: number) {
-  const v = cerca(db, ospite, animeId)
-  if (v) db.prepare('UPDATE ospite_visione SET in_lista = 1, visione_id = NULL WHERE id = ?').run(v.id)
-  else {
-    if (!visibili(db, animeId).size) throw new ErroreDati('Titolo non trovato', 404)
-    db.prepare("INSERT INTO ospite_visione (amico_id, anime_id, stato, creata_il) VALUES (?,?,'da_guardare',?)").run(ospite, animeId, Date.now())
-  }
+/**
+ * Aggiunge un titolo del catalogo a "Da guardare". Uno tolto ci torna con voto, note ed episodio; se era completato, dall'inizio.
+ * Restano com'erano i titoli già in lista (il lettore passa di qui a ogni salvataggio) e quelli "Insieme", dove l'avanzamento è condiviso.
+ * `prima`: la posizione che aveva, se è cambiata: serve ad annullare.
+ */
+export function aggiungi(db: DB, ospite: number, animeId: number): { stato: Stato; prima: Posizione | null } {
+  return transazione(db, () => {
+    const v = cerca(db, ospite, animeId)
+    if (!v) {
+      if (!visibili(db, animeId).size) throw new ErroreDati('Titolo non trovato', 404)
+      db.prepare("INSERT INTO ospite_visione (amico_id, anime_id, stato, creata_il) VALUES (?,?,'da_guardare',?)").run(ospite, animeId, Date.now())
+      return { stato: 'da_guardare', prima: null }
+    }
+    db.prepare('UPDATE ospite_visione SET in_lista = 1, visione_id = NULL WHERE id = ?').run(v.id)
+    if (v.in_lista || insiemi(db, ospite, animeId).has(animeId)) return { stato: v.stato, prima: null }
+    const prima: Posizione = { stato: v.stato, episodio: v.episodio, iniziata_il: v.iniziata_il, finita_il: v.finita_il, vista_il: v.vista_il }
+    // Il diario resta: quegli episodi sono stati visti davvero.
+    scrivi(db, v.id, v.stato === 'completato' ? { ...prima, stato: 'da_guardare', episodio: 0, iniziata_il: null, finita_il: null } : { ...prima, stato: 'da_guardare' })
+    return { stato: 'da_guardare', prima }
+  })
 }
 
 export function togli(db: DB, ospite: number, animeId: number) {

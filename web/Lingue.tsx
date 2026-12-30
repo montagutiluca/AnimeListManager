@@ -44,9 +44,10 @@ export function MenuLingue({ scelte, salva }: { scelte: Lingua[]; salva: (l: Lin
       }}>
       <span id="lingua-nome">Lingua</span>
       <button ref={pulsante} type="button" id="lingua-scelte" aria-expanded={aperto} aria-controls="lingua-menu" aria-labelledby="lingua-nome lingua-scelte" onClick={() => setAperto(!aperto)}>
-        <span>{mie.map(nomeLingua).join(', ') || 'Non indicata'}</span><Icona nome="freccia" />
+        <span title={mie.map(nomeLingua).join(', ') || undefined}>{mie.map(nomeLingua).join(', ') || 'Non indicata'}</span><Icona nome="freccia" />
       </button>
-      {aperto && <div ref={menu} id="lingua-menu" className="menu" role="group" aria-labelledby="lingua-nome">
+      {/* tabIndex: premendo sul nome il fuoco resta nel menu. Senza, va alla finestra e il menu si chiude prima del clic. */}
+      {aperto && <div ref={menu} id="lingua-menu" className="menu" tabIndex={-1} role="group" aria-labelledby="lingua-nome">
         {LINGUE.map((l) => (
           <label key={l.id}><input type="checkbox" checked={mie.includes(l.id)} onChange={(e) => cambia(l.id, e.target.checked)} />{l.nome}</label>
         ))}

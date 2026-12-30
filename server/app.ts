@@ -25,13 +25,14 @@ import { TIPI, cartelleAltri, creaAltri, elencoOpere, type Altri, type Scelta, t
 import { creaTesti, impostaSinossi, impostaTmdb, testiDi, type Testo } from './tmdb.ts'
 import { ignoraMancante, leggiMancanti, serieDi } from './serie.ts'
 import { annullaRinomina, anteprima, rinomina } from './rinomina.ts'
+import { annullaVideo, anteprimaVideo, lottoVideo, rinominaVideo } from './rinominaVideo.ts'
 import { creaRiordino, type Scelte } from './riordino.ts'
 import { impostaTitoliEpisodi, titoliIncollati } from './titoliEpisodi.ts'
 import { impostaTitolo } from './titoli.ts'
-import { eliminaLink, leggiLink, leggiSiti, salvaLink } from './siti.ts'
+import { impostaDominio, leggiSiti } from './siti.ts'
 import { proteggi, type Accesso } from './accesso.ts'
 import { rotteOspiti } from './ospiti.ts'
-import { conProblemi, problemiDi, rotteCatalogo, visibilita } from './catalogo.ts'
+import { conProblemi, problemiDi, rotteCatalogo, visibilita, sulNas } from './catalogo.ts'
 import { stato as statoProblemi } from './compatibilita.ts'
 import type { Elenco } from './elenco.ts'
 import { LINGUE, conTracce, tracceDi } from './lingue.ts'
@@ -108,10 +109,9 @@ export function creaApp(db: DB, o: { dist: string; hostAmmessi: string[]; radici
   app.addContentTypeParser(['text/xml', 'application/xml'], { parseAs: 'string' }, (_req, corpo, fatto) => fatto(null, corpo))
 
   app.get('/api/lista', async () => {
-    const link = leggiLink(db)
     const cartelle = cartelleAltri(db)
     return {
-      visioni: conTracce(db, conProblemi(db, conRipresa(db, conFile(db, conUscite(db, leggiLista(db)))))).map((v) => ({ ...v, link: link.get(v.anime_id) ?? [], cartelle: cartelle.get(v.anime_id) ?? [] })),
+      visioni: conTracce(db, conProblemi(db, conRipresa(db, conFile(db, conUscite(db, leggiLista(db)))))).map((v) => ({ ...v, cartelle: cartelle.get(v.anime_id) ?? [] })),
       amici: db.prepare('SELECT id, nome FROM amico ORDER BY nome COLLATE NOCASE').all(),
       automatico: riproduzione.ultimo(),
       spostato: archiviazione.ultimo(),
@@ -127,9 +127,15 @@ export function creaApp(db: DB, o: { dist: string; hostAmmessi: string[]; radici
     await uscite.aggiorna()
     return { siti: uscite.stato() }
   })
+  app.put<{ Params: { id: string }; Body: { indirizzo: string } }>('/api/siti/:id', {
+    schema: { params: { type: 'object', properties: { id: { type: 'string' } } }, body: { type: 'object', required: ['indirizzo'], properties: { indirizzo: { type: 'string', maxLength: 2000 } } } },
+  }, async (r) => {
+    impostaDominio(db, r.params.id, r.body.indirizzo)
+    return { siti: uscite.stato() }
+  })
 
   app.get<Id>('/api/anime/:id', { schema: { params } }, async (r) => ({
-    ...leggiScheda(db, r.params.id), ...testiDi(db, r.params.id), incollati: titoliIncollati(db, r.params.id), serie: serieDi(db, r.params.id), ...fileDi(db, r.params.id), problemi: problemiDi(db, r.params.id), tracce: tracceDi(db, r.params.id), archivia: archiviazione.di(r.params.id), siti: leggiSiti(db),
+    ...leggiScheda(db, r.params.id), ...testiDi(db, r.params.id), incollati: titoliIncollati(db, r.params.id), serie: serieDi(db, r.params.id), ...fileDi(db, r.params.id, disco.scrivibili), sulNas: sulNas(db, r.params.id), problemi: problemiDi(db, r.params.id), tracce: tracceDi(db, r.params.id), archivia: archiviazione.di(r.params.id), siti: leggiSiti(db),
     ospiti: o.ospiti ? visibilita(db, r.params.id) : null, insieme: o.ospiti ? avanzamenti(db, r.params.id) : null,
   }))
 
@@ -350,7 +356,25 @@ export function creaApp(db: DB, o: { dist: string; hostAmmessi: string[]; radici
     },
   }, async (r) => rinomina(db, disco, r.params.id, r.body.file))
 
-  app.post<Id>('/api/rinomina/:id/annulla', { schema: { params } }, async (r) => annullaRinomina(db, disco, r.params.id))
+  app.post<Id>('/api/rinomina/:id/annulla', { schema: { params } }, async (r) => (lottoVideo(db, r.params.id) ? annullaVideo : annullaRinomina)(db, disco, r.params.id))
+
+  // Film e serie nelle cartelle aggiuntive.
+  app.get<Id & { Querystring: { serie: string; dividi: boolean } }>('/api/anime/:id/rinomina-video', {
+    schema: { params, querystring: { type: 'object', properties: { serie: { type: 'string', maxLength: 150, default: '' }, dividi: { type: 'boolean', default: false } } } },
+  }, async (r) => anteprimaVideo(db, disco, r.params.id, r.query))
+
+  app.post<Id & { Body: { file: { id: number; nome: string }[]; dividi: boolean } }>('/api/anime/:id/rinomina-video', {
+    schema: {
+      params,
+      body: {
+        type: 'object', required: ['file'],
+        properties: {
+          dividi: { type: 'boolean', default: false },
+          file: { type: 'array', maxItems: 5000, items: { type: 'object', required: ['id', 'nome'], properties: { id: { type: 'integer' }, nome: { type: 'string', maxLength: 240 } } } },
+        },
+      },
+    },
+  }, async (r) => rinominaVideo(db, disco, r.params.id, r.body))
 
   const riordinabile = {
     body: {
@@ -459,7 +483,7 @@ export function creaApp(db: DB, o: { dist: string; hostAmmessi: string[]; radici
     ricerca: altri.stato(), opere: elencoOpere(db),
     radici: disco.altre.map((nome) => {
       const s = db.prepare('SELECT letta_il, errore FROM scansione WHERE luogo = ?').get(`@${nome}`) as { letta_il: number | null; errore: string | null } | undefined
-      return { nome, letta_il: s?.letta_il ?? null, errore: s?.errore ?? null }
+      return { nome, scrivibile: disco.scrivibili.includes(nome), letta_il: s?.letta_il ?? null, errore: s?.errore ?? null }
     }),
   })
   const tipoSchema = { type: 'string', enum: [...TIPI] } as const
@@ -577,17 +601,6 @@ export function creaApp(db: DB, o: { dist: string; hostAmmessi: string[]; radici
       schema: { params, body: { type: 'object', required: ['come'], properties: { come: { type: 'string', enum: ['elimina', 'rimetti'] } } } },
     }, async (r) => { await s.risolvi(r.params.id, r.body.come); return s.stato() })
   }
-
-  app.put<Id & { Body: { url: string } }>('/api/anime/:id/link', {
-    schema: { params, body: { type: 'object', required: ['url'], properties: { url: { type: 'string', maxLength: 2000 } } } },
-  }, async (r) => salvaLink(db, r.params.id, r.body.url))
-
-  app.delete<{ Params: { id: number; sito: string } }>('/api/anime/:id/link/:sito', {
-    schema: { params: { type: 'object', properties: { id: { type: 'integer' }, sito: { type: 'string' } } } },
-  }, async (r) => {
-    eliminaLink(db, r.params.id, r.params.sito)
-    return { ok: true }
-  })
 
   app.post('/api/aggiorna', async () => ({ aggiornate: await aggiornaSchede(db, cerca, 0) }))
 

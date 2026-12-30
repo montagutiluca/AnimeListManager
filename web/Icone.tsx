@@ -1,6 +1,7 @@
 /** Icone a tratto, tutte con la stessa griglia 24×24. Sempre decorative: il nome accessibile sta sul pulsante. */
 const TRACCIATI = {
   piu: 'M12 5v14M5 12h14',
+  menu: 'M4 7h16M4 12h16M4 17h16',
   meno: 'M5 12h14',
   chiudi: 'M6 6l12 12M18 6L6 18',
   cerca: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4',
@@ -16,6 +17,7 @@ const TRACCIATI = {
   chiaro: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4',
   scuro: 'M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z',
   play: 'M7 4.5v15l12-7.5z',
+  successivo: 'M5 5v14l10-7zM19 5v14',
   pausa: 'M7 5h3v14H7zM14 5h3v14h-3z',
   indietro10: 'M4 3.500v5h5M4.600 8.500A8.800 8.800 0 1 1 3.200 13',
   avanti10: 'M20 3.500v5h-5M19.400 8.500A8.800 8.800 0 1 0 20.800 13',

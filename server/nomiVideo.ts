@@ -47,7 +47,40 @@ const stagioneDi = (cartelle: string[]) => {
   return null
 }
 
-interface Numeri { prima: string; stagione: number | null; episodio: number; fino: number }
+interface Numeri { prima: string; stagione: number | null; episodio: number; fino: number; /** Che cosa resta dopo i numeri. */ dopo: string }
+
+/** Nome del file senza estensione, con gli spazi al posto dei trattini bassi. */
+const nudo = (file: string) => file.replace(/\.[^.]+$/, '').replace(/\.(avi|mp4|mkv|divx)(-\d+)?$/i, '').replace(/_/g, ' ')
+
+/** Parti del percorso dalla cartella della serie in poi. */
+const daSerie = (cartella: string) => {
+  const pezzi = cartella.split(/[\\/]/).slice(1)
+  while (pezzi.length && CONTENITORE.test(pezzi[0])) pezzi.shift()
+  return pezzi
+}
+
+/** Numero di una cartella che indica solo la stagione: "Serie 04", "Stagione 4", "04". Null per la cartella della serie e per i nomi propri. */
+export function cartellaStagione(cartella: string): number | null {
+  const nome = daSerie(cartella).slice(1).at(-1)?.trim() ?? ''
+  const m = /^(?:stagione|serie|season)[\s.]*0*(\d{1,2})$/i.exec(nome) ?? /^0*(\d{1,2})(?:\s?[aª°]?\s*(?:stagione|serie|season))?$/i.exec(nome)
+  return m ? Number(m[1]) : null
+}
+/** Una delle cartelle sopra i file indica già la stagione. */
+export const dentroStagione = (cartella: string) => stagioneDi(daSerie(cartella).slice(1)) !== null
+
+/** Titolo dell'episodio già scritto nel nome del file, senza qualità e lingue. Vuoto se non c'è. */
+export function titoloScritto(percorso: string): string {
+  const file = nudo(percorso.split(/[\\/]/).pop()!)
+  let s = ((espliciti(file) ?? impliciti(file))?.dopo ?? '').replace(/\s(?:DL)?Mux by .*$/i, '')
+  // "Il.pilota.1080p.WEB-DL.ITA-GRUPPO": nei nomi con i punti il titolo finisce alla prima etichetta.
+  if (!/\s/.test(s) && s.includes('.')) {
+    s = s.replace(/\./g, ' ')
+    const fine = [s.search(QUALITA), s.search(/\b(ITA|ENG|SUBS?|MULTI)\b/), s.search(/\b(italian|pdtv|dvdmux|dlmux|ac3|aac|dts)\b/i)].filter((n) => n >= 0)
+    if (fine.length) s = s.slice(0, Math.min(...fine))
+  }
+  s = spazi(s.replace(/[([][^)\]]*[)\]]\s*$/g, ' ').replace(QUALITA, ' ').replace(/(\s(ITA|ENG|SUB))+\s*$/, ' '))
+  return /\p{L}{2}/u.test(s) ? s : ''
+}
 
 /** Stagione ed episodio scritti in modo esplicito: 1x02, S01E02, S02.E13, "02x 04", "4x. 03", AAA135s01x04. */
 function espliciti(s: string): Numeri | null {
@@ -63,7 +96,7 @@ function espliciti(s: string): Numeri | null {
     fino++
     resto = resto.slice(n[0].length)
   }
-  return { prima: s.slice(0, m.index), stagione, episodio: Number(m[2]), fino }
+  return { prima: s.slice(0, m.index), stagione, episodio: Number(m[2]), fino, dopo: resto }
 }
 
 /** Numeri senza stagione: valgono solo per i file che stanno in una cartella di telefilm. */
@@ -80,7 +113,7 @@ function impliciti(s: string): Numeri | null {
     const m = re.exec(s)
     if (!m) continue
     const episodio = Number(m[conStagione ? 3 : 2])
-    return { prima: m[1], stagione: conStagione ? Number(m[2]) : null, episodio, fino: episodio }
+    return { prima: m[1], stagione: conStagione ? Number(m[2]) : null, episodio, fino: episodio, dopo: s.slice(m[0].length) }
   }
   return null
 }
@@ -124,7 +157,7 @@ export interface Opzioni { /** Cartelle con video personali: mai cercati su inte
 export function leggiVideo(percorso: string, o: Opzioni = {}): Video | null {
   if (!VIDEO.test(percorso) && !DISCO.test(percorso)) return null
   const tutti = percorso.split(/[\\/]/)
-  const file = tutti.pop()!.replace(/\.[^.]+$/, '').replace(/\.(avi|mp4|mkv|divx)(-\d+)?$/i, '').replace(/_/g, ' ')
+  const file = nudo(tutti.pop()!)
   const dove = tutti.join('/').toLowerCase()
   const radice = tutti.shift() ?? ''
   const privata = tutti.some((p) => AMATORIALI.test(p)) || (o.private ?? []).some((p) => `${dove}/`.startsWith(`${p.toLowerCase().replace(/\/+$/, '')}/`))
@@ -149,7 +182,7 @@ export function leggiVideo(percorso: string, o: Opzioni = {}): Video | null {
   const sotto = pezzi.slice(1)
   // "10° - I 6 della Oceanica": speciali numerati a parte.
   const fuori = n ? null : /^(\d{1,2})°/.exec(file)?.[1] ?? (/\bS\d\d[\s.]speciale\b/i.test(file) ? '99' : null)
-  const num = n ?? (fuori ? { prima: '', stagione: 0, episodio: Number(fuori), fino: Number(fuori) } : disco || sotto.some((p) => /\bfilm\b/i.test(p)) ? null : impliciti(file))
+  const num = n ?? (fuori ? { prima: '', stagione: 0, episodio: Number(fuori), fino: Number(fuori), dopo: '' } : disco || sotto.some((p) => /\bfilm\b/i.test(p)) ? null : impliciti(file))
   if (!num && !disco) return comeFilm()
 
   // "Star Trek/03 - Deep Space Nine/Serie 01": una cartella con più serie dentro.

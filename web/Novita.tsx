@@ -1,9 +1,10 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { chiama, tempo, type Visione } from './api.ts'
 import { Finestra, useAzione } from './Pannelli.tsx'
 import { Icona } from './Icone.tsx'
+import { Pezzo } from './Pezzo.tsx'
 
-interface Sito { nome: string; letto_il: number | null; errore: string | null }
+interface Sito { id: string; nome: string; dominio: string; letto_il: number | null; errore: string | null }
 
 /** Episodi usciti e non ancora visti, contando solo quelli già disponibili. */
 export const restano = ({ stato, episodio, anime }: Visione) =>
@@ -54,6 +55,19 @@ export function Novita({ visioni, chiudi, carica, apri, avanza, sulWeb, messaggi
   const [siti, setSiti] = useState<Sito[]>([])
   const { errore, occupato, esegui } = useAzione(carica)
   useEffect(() => { chiama<{ siti: Sito[] }>('GET', '/uscite').then((d) => setSiti(d.siti), () => {}) }, [])
+  const [nota, setNota] = useState('')
+  const guasti = siti.filter((s) => s.errore)
+  const letto = Math.min(...siti.map((s) => s.letto_il ?? 0))
+  const salva = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault()
+    const d = new FormData(e.currentTarget)
+    setNota('')
+    void esegui(async () => {
+      const cambiati = siti.filter((s) => String(d.get(s.id)).trim() !== s.dominio)
+      for (const s of cambiati) setSiti((await chiama<{ siti: Sito[] }>('PUT', `/siti/${s.id}`, { indirizzo: String(d.get(s.id)) })).siti)
+      setNota(cambiati.length ? 'Indirizzi salvati' : "Non c'era niente da salvare")
+    })
+  }
   const nuove = visioni.filter((v) => v.nuovo).sort((a, b) => b.nuovo!.uscito_il - a.nuovo!.uscito_il)
   const oggi = new Date().setHours(0, 0, 0, 0)
   const ieri = new Date(oggi - 1).setHours(0, 0, 0, 0)
@@ -89,15 +103,19 @@ export function Novita({ visioni, chiudi, carica, apri, avanza, sulWeb, messaggi
           </ul>
         </section>
       ))}
-      <section>
-        <h3>Controllo dei siti</h3>
+      <Pezzo titolo="Siti controllati" stato={guasti.length ? `${elenco.format(guasti.map((s) => s.nome))}: non ${guasti.length === 1 ? 'leggibile' : 'leggibili'}` : siti.length ? `${siti.length} siti${letto ? `, letti ${tempo(letto)}` : ''}` : undefined} grave={guasti.length > 0}>
         <p className="tenue">I siti vengono controllati ogni 15 minuti. Qui compaiono le serie in corso, per 7 giorni dall'uscita.</p>
         {siti.map((s) => (
           <p key={s.nome} className={s.errore ? 'errore' : 'tenue'}>{s.nome}: {s.errore ? `non leggibile (${s.errore})${s.letto_il ? `, ultima lettura ${tempo(s.letto_il)}` : ''}` : s.letto_il ? `letto ${tempo(s.letto_il)}` : 'non ancora letto'}</p>
         ))}
         {errore}
         <div className="azioni"><button disabled={occupato} onClick={() => esegui(async () => setSiti((await chiama<{ siti: Sito[] }>('POST', '/uscite/aggiorna')).siti))}>{occupato ? 'Controllo…' : 'Controlla ora'}</button></div>
-      </section>
+        {siti.length > 0 && siti.every((s) => s.id) && <form key={siti.map((s) => s.dominio).join()} className="modulo" onSubmit={salva}>
+          <p className="tenue">Se un sito cambia indirizzo, di solito l'app lo segue da sola. Se non ci riesce, scrivi qui quello nuovo.</p>
+          {siti.map((s) => <label key={s.id}>Indirizzo di {s.nome}<input name={s.id} defaultValue={s.dominio} required maxLength={2000} inputMode="url" autoCapitalize="none" autoComplete="off" spellCheck={false} /></label>)}
+          <div className="azioni"><button disabled={occupato}>Salva indirizzi</button>{nota && <span role="status">{nota}</span>}</div>
+        </form>}
+      </Pezzo>
       {messaggio}
     </Finestra>
   )

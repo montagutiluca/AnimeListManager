@@ -1,6 +1,6 @@
 import type { Segui } from './vlc.ts'
 import { basename, dirname, sep } from 'node:path'
-import type { Disco, Luogo, Radici } from './disco.ts'
+import { nomeAltra, type Disco, type Luogo, type Radici } from './disco.ts'
 import { TITOLO } from './titoli.ts'
 import { transazione, type DB } from './db.ts'
 import { ErroreDati } from './errori.ts'
@@ -50,7 +50,8 @@ export async function scansiona(db: DB, luogo: Luogo, leggi: () => Promise<strin
   const ora = Date.now()
   // Ogni cartella in più ha la sua riga e i suoi file: se una non risponde, le altre restano aggiornate.
   const nome = altra ? `@${altra}` : luogo
-  const suoi = altra ? `luogo = 'archivio' AND substr(percorso, 1, ${altra.length + 2}) IN ('@${altra}/', '@${altra}\\')` : `luogo = '${luogo}' AND substr(percorso, 1, 1) <> '@'`
+  const suoi = altra ? 'luogo = ? AND substr(percorso, 1, length(?)) IN (?, ?)' : "luogo = ? AND substr(percorso, 1, 1) <> '@'"
+  const quali = altra ? ['archivio', `${nome}/`, `${nome}/`, `${nome}\\`] : [luogo]
   try {
     const righe = (await leggi()).flatMap((percorso) => {
       if (altra) {
@@ -61,7 +62,7 @@ export async function scansiona(db: DB, luogo: Luogo, leggi: () => Promise<strin
       if (!l) return []
       return [{ percorso, ...l, chiave: chiaveGruppo(luogo, l) }]
     })
-    if (!righe.length && db.prepare(`SELECT 1 FROM file WHERE ${suoi}`).get()) throw new Error('la cartella risulta vuota')
+    if (!righe.length && db.prepare(`SELECT 1 FROM file WHERE ${suoi}`).get(...quali)) throw new Error('la cartella risulta vuota')
     transazione(db, () => {
       seguiConvertiti(db, luogo, righe.map((r) => r.percorso))
       // Gli id restano stabili per i file già noti: una pagina aperta continua a funzionare.
@@ -69,7 +70,7 @@ export async function scansiona(db: DB, luogo: Luogo, leggi: () => Promise<strin
         VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(luogo, percorso) DO UPDATE SET gruppo=excluded.gruppo, nome=excluded.nome,
         cartella=excluded.cartella, stagione=excluded.stagione, extra=excluded.extra, episodio=excluded.episodio, visto_il=excluded.visto_il, riepilogo=excluded.riepilogo, fino=excluded.fino`)
       for (const r of righe) ins.run(luogo, r.percorso, r.chiave, r.nome, r.cartella, r.stagione, r.extra ? 1 : 0, r.episodio, ora, r.riepilogo ? 1 : 0, r.fino)
-      db.prepare(`DELETE FROM file WHERE ${suoi} AND visto_il <> ?`).run(ora)
+      db.prepare(`DELETE FROM file WHERE ${suoi} AND visto_il <> ?`).run(...quali, ora)
       db.prepare(`INSERT INTO scansione (luogo, letta_il, errore) VALUES (?,?,NULL)
         ON CONFLICT(luogo) DO UPDATE SET letta_il=excluded.letta_il, errore=NULL`).run(nome, ora)
     })
@@ -535,7 +536,7 @@ export function conFile<V extends { anime_id: number; stato: string; episodio: n
   })
 }
 
-export function fileDi(db: DB, animeId: number) {
+export function fileDi(db: DB, animeId: number, scrivibili: string[] = []) {
   const tutti = righeAbbinate(db, animeId)
   const file = fileAbbinati(db, animeId, tutti)
   const stagioni = leggiStagioni(db, animeId)
@@ -572,7 +573,10 @@ export function fileDi(db: DB, animeId: number) {
     versioni: tutti.filter((f) => tutti.some((x) => x.id !== f.id && x.luogo === f.luogo && x.episodio === f.episodio))
       .map(({ id, luogo, episodio, percorso }) => ({ id, luogo, episodio, nome: basename(percorso), dove: dirname(percorso).replace(/^@/, '') })),
     dischi: dischiDi(db, animeId).map((d) => ({ stagione: d.stagione, nome: basename(d.percorso) })),
-    /** Tutti i file sono in cartelle in sola lettura: niente rinomina e niente spostamenti. */
+    /** Film e serie in una cartella aggiuntiva che l'utente ha reso modificabile. */
+    rinominaVideo: tutti.some((f) => f.percorso.startsWith('@') && scrivibili.includes(nomeAltra(f.percorso)))
+      && !db.prepare("SELECT 1 FROM anime WHERE id = ? AND tipo = 'amatoriale'").get(animeId),
+    /** Tutti i file sono nelle cartelle aggiuntive: non si spostano. */
     soloLettura: tutti.length > 0 && tutti.every((f) => f.percorso.startsWith('@')),
   }
 }

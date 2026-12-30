@@ -3,8 +3,10 @@ import {
   STATI, TIPI, chiama, dopo, infoAnime, nomeEpisodi, nomeLuogo, sigla, tempo, data,
   type Anime, type DatiScheda, type Luogo, type Stato, type Tipo, type Visione,
 } from './api.ts'
-import { Finestra, useAzione } from './Pannelli.tsx'
-import { useQui } from './schermo.ts'
+import { Finestra, useAzione, type Apre } from './Pannelli.tsx'
+import { SOLO_VLC, fileEpisodio, unFile } from './guarda.ts'
+import { Pezzo } from './Pezzo.tsx'
+import { useSchermo } from './schermo.ts'
 import { Icona } from './Icone.tsx'
 import { SpostamentiNas } from './SpostamentiNas.tsx'
 
@@ -23,7 +25,7 @@ interface Opera {
   anime: { animeId: number | null; anilistId: number | null; titolo: string } | null; scheda: number | null
 }
 interface Ricerca { cosa: 'ricerca' | 'dati' | null; fatti: number; totale: number; errore: string | null; chiave: boolean }
-interface Dati { ricerca: Ricerca; opere: Opera[]; radici: { nome: string; letta_il: number | null; errore: string | null }[] }
+interface Dati { ricerca: Ricerca; opere: Opera[]; radici: { nome: string; scrivibile?: boolean; letta_il: number | null; errore: string | null }[] }
 interface Scelta { chiave: string; come: 'tmdb' | 'mano' | 'anime' | 'scheda'; tipo?: Tipo; tmdb?: { tipo: 'tv' | 'movie'; id: number }; titolo?: string; animeId?: number; anilistId?: number }
 
 const semplice = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
@@ -166,7 +168,7 @@ export function AbbinaAltri({ visioni, chiudi, carica, impostazioni, avvisa, mes
         <div className="radici">
           {dati?.radici.map((r) => (
             <p key={r.nome} className={r.errore ? 'errore' : 'tenue'}>
-              Cartella {r.nome}, in sola lettura: {r.errore ? `non raggiungibile (${r.errore}). ${r.letta_il ? `Uso l'elenco letto ${tempo(r.letta_il)}` : ''}` : r.letta_il ? `letta ${tempo(r.letta_il)}` : 'non ancora letta'}
+              Cartella {r.nome}{r.scrivibile ? '' : ', in sola lettura'}: {r.errore ? `non raggiungibile (${r.errore}). ${r.letta_il ? `Uso l'elenco letto ${tempo(r.letta_il)}` : ''}` : r.letta_il ? `letta ${tempo(r.letta_il)}` : 'non ancora letta'}
             </p>
           ))}
           {dati?.radici.length === 0 && <p className="tenue">Le cartelle Film e Telefilm non sono ancora collegate: vanno aggiunte alla configurazione dell'app sul NAS.</p>}
@@ -329,9 +331,9 @@ export function AggiungiAltro({ chiudi, carica, apri }: { chiudi: () => void; ca
 // ---------- Scheda ----------
 
 /** Stagioni con dentro gli episodi. Se ne apre una per volta: con 9 stagioni la scheda resta corta. */
-export function Stagioni({ v, scheda, guarda }: { v: Visione; scheda: DatiScheda; guarda: (v: Visione, file: number, episodio: number) => void }) {
+export function Stagioni({ v, scheda, guarda }: { v: Visione; scheda: DatiScheda; guarda: Apre }) {
   const stagioni = v.anime.stagioni ?? []
-  const qui = useQui()
+  const qui = useSchermo() === 'qui'
   const prossima = v.stato === 'completato' ? undefined : stagioni.find((s) => v.episodio + 1 >= s.primo && v.episodio + 1 < s.primo + s.episodi)
   const [aperta, setAperta] = useState<number | null>(prossima?.numero ?? (stagioni.length === 1 ? stagioni[0].numero : null))
   const speciali = scheda.riepiloghi ?? []
@@ -350,7 +352,7 @@ export function Stagioni({ v, scheda, guarda }: { v: Visione; scheda: DatiScheda
     const visto = n <= v.episodio
     const f = suoi[0]
     const info = [visto && 'Visto', mancano.has(n) && 'Manca il file', f?.da && f.fino! > f.da && `Nello stesso file: ${sigla(v.anime, f.da)}-${sigla(v.anime, f.fino!)}`,
-      f && SOLO_VLC.test(f.nome) && 'Si apre solo in VLC', e?.data && (e.data > oggi ? `Esce il ${data(Date.parse(e.data))}` : data(Date.parse(e.data)))].filter(Boolean).join(' · ')
+      f && (SOLO_VLC.test(f.nome) && suoi.length === 1 ? 'Si apre solo in VLC' : suoi.every((x) => x.luogo === 'locale') && 'Solo sul PC'), e?.data && (e.data > oggi ? `Esce il ${data(Date.parse(e.data))}` : data(Date.parse(e.data)))].filter(Boolean).join(' · ')
     const titolo = <>{sigla(v.anime, n)}{e?.titolo && ` ${e.titolo}`}{info && <small className={mancano.has(n) ? 'errore' : undefined}>{info}</small>}</>
     const altro = suoi.length > 1
     return (
@@ -358,17 +360,16 @@ export function Stagioni({ v, scheda, guarda }: { v: Visione; scheda: DatiScheda
         {e?.trama || altro
           ? <details><summary>{titolo}</summary>
               {e?.trama && <p lang={e.inglese ? 'en' : undefined}>{e.trama}</p>}
-              {altro && <div className="azioni" role="group" aria-label={`Versioni di ${sigla(v.anime, n)}`}>{suoi.map((x, i) => <button key={x.id} title={x.nome} onClick={() => guarda(v, x.id, n)}><Icona nome="play" />Versione {i + 1}</button>)}</div>}
+              {altro && <div className="azioni" role="group" aria-label={`Versioni di ${sigla(v.anime, n)}`}>{suoi.map((x, i) => <button key={x.id} title={x.nome} onClick={() => guarda(v, unFile(x), n)}><Icona nome="play" />Versione {i + 1}</button>)}</div>}
             </details>
           : <span>{titolo}</span>}
-        {f && <button className="guarda" title={`Guarda ${sigla(v.anime, n)}`} aria-label={`Guarda ${nomeEpisodi(v.anime, n)}${e?.titolo ? `, ${e.titolo}` : ''}`} onClick={() => guarda(v, f.id, n)}><Icona nome="play" piena /></button>}
+        {f && <button className="guarda" title={`Guarda ${sigla(v.anime, n)}`} aria-label={`Guarda ${nomeEpisodi(v.anime, n)}${e?.titolo ? `, ${e.titolo}` : ''}`} onClick={() => guarda(v, fileEpisodio(scheda, n)!, n)}><Icona nome="play" piena /></button>}
       </li>
     )
   }
   return (
-    <section>
-      <h3>Stagioni ed episodi</h3>
-      {stagioni.length === 0 && <p className="tenue">Il numero di episodi non è ancora noto. Puoi scriverlo in fondo, in Modifica i dati.</p>}
+    <Pezzo titolo="Stagioni ed episodi" stato={[stagioni.length === 1 ? '1 stagione' : `${stagioni.length} stagioni`, prossima && `il prossimo è ${sigla(v.anime, v.episodio + 1)}`, mancano.size > 0 && (mancano.size === 1 ? 'manca un episodio' : `mancano ${mancano.size} episodi`)].filter(Boolean).join(' · ')} grave={mancano.size > 0}>
+      {stagioni.length === 0 && <p className="tenue">Il numero di episodi non è ancora noto. Puoi scriverlo in fondo, in Altro, Modifica i dati.</p>}
       <ul className="stagioni">
         {stagioni.map((s) => {
           const visti = Math.max(0, Math.min(s.episodi, v.episodio - s.primo + 1))
@@ -392,16 +393,14 @@ export function Stagioni({ v, scheda, guarda }: { v: Visione; scheda: DatiScheda
           <li>
             <button className="stagione" aria-expanded={aperta === 0} onClick={() => setAperta(aperta === 0 ? null : 0)}><strong>Speciali</strong><small>{speciali.length}, non contano come episodi</small><Icona nome="freccia" /></button>
             {aperta === 0 && <ul className="righe episodi">{speciali.map((f) => (
-              <li key={f.id}><span>{f.nome.replace(/\.\w+$/, '')}</span><button className="guarda" aria-label={`Guarda ${f.nome}`} onClick={() => guarda(v, f.id, dopo(f.episodio))}><Icona nome="play" piena /></button></li>
+              <li key={f.id}><span>{f.nome.replace(/\.\w+$/, '')}</span><button className="guarda" aria-label={`Guarda ${f.nome}`} onClick={() => guarda(v, unFile(f), dopo(f.episodio))}><Icona nome="play" piena /></button></li>
             ))}</ul>}
           </li>
         )}
       </ul>
-    </section>
+    </Pezzo>
   )
 }
-/** Contenitori che i browser non sanno aprire. */
-const SOLO_VLC = /\.(avi|wmv|mpg|mpeg|flv|divx)$/i
 
 /** Stagione ed episodio al posto di un numero unico: "2x05" invece di 27. */
 export function Punto({ v, occupato, vai }: { v: { episodio: number; anime: Pick<Anime, 'stagioni'> }; occupato: boolean; vai: (episodio: number) => void }) {
@@ -426,18 +425,17 @@ export function Punto({ v, occupato, vai }: { v: { episodio: number; anime: Pick
 }
 
 /** Più file dello stesso film: qualità o lingue diverse. */
-export function Versioni({ v, scheda, guarda }: { v: Visione; scheda: DatiScheda; guarda: (v: Visione, file: number, episodio: number) => void }) {
-  const qui = useQui()
+export function Versioni({ v, scheda, guarda }: { v: Visione; scheda: DatiScheda; guarda: Apre }) {
+  const qui = useSchermo() === 'qui'
   const file = (scheda.versioni ?? []).filter((f) => !qui || f.luogo === 'archivio')
   if (v.anime.stagioni || file.length < 2) return null
   return (
-    <section>
-      <h3>Versioni</h3>
+    <Pezzo titolo="Versioni" stato={`${file.length} file`}>
       <ul className="righe episodi">{file.map((f) => (
         <li key={f.id}><span>{f.nome}<small>{nomeLuogo[f.luogo]}{f.dove && f.dove !== '.' && ` · ${f.dove}`}{SOLO_VLC.test(f.nome) && ' · si apre solo in VLC'}</small></span>
-          <button className="guarda" aria-label={`Guarda la versione ${f.nome}`} onClick={() => guarda(v, f.id, f.episodio)}><Icona nome="play" piena /></button></li>
+          <button className="guarda" aria-label={`Guarda la versione ${f.nome}`} onClick={() => guarda(v, unFile(f), f.episodio)}><Icona nome="play" piena /></button></li>
       ))}</ul>
-    </section>
+    </Pezzo>
   )
 }
 

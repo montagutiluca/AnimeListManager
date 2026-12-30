@@ -50,7 +50,7 @@ If you have a NAS that can run containers, you can go straight to [section 11](#
 **Fill the list.** There are two ways:
 
 - **Aggiungi anime** (add anime): type the Japanese or English title, choose the state and press **Aggiungi**.
-- **Confronta** (compare): load an XML file in MyAnimeList format, such as the one exported by AnimeWorld. You see the differences and choose what to copy; nothing is replaced on its own.
+- **Impostazioni → Confronta con AnimeWorld** (settings, compare): load an XML file in MyAnimeList format, such as the one exported by AnimeWorld. You see the differences and choose what to copy; nothing is replaced on its own.
 
 ![Searching and adding an anime](screenshots/aggiungi.webp)
 
@@ -66,10 +66,11 @@ If you have a NAS that can run containers, you can go straight to [section 11](#
 
 - Choose the **state** at the top: **In corso** (watching), **Completati** (completed), **In pausa** (paused), **Droppati** (dropped), **Da guardare** (planning).
 - **+1** marks the next episode as seen. You have a few seconds to press **Annulla** (undo).
-- **▶** opens the next episode. If you have no file but saved a link, it opens the web page.
+- **▶** opens the next episode in the browser, from where you stopped. If the browser cannot play it, the app tells you why and, when possible, offers VLC.
 - The dashes show how many released episodes you still have to watch.
 - The yellow badge marks an episode that has just come out.
-- You can filter by friend, genre and file location, and sort by new episodes or episodes left, among others. The `/` key jumps to the search box.
+- You can filter by friend, genre and file location, and sort by new episodes or episodes left, among others. Active filters appear above the list: press one to remove it. The `/` key jumps to the search box.
+- On a phone, filters are behind the **Filtri** button; friends, files, seasons, statistics, settings and theme are in the **Menu**.
 
 The three buttons on the right switch between list, grid and compact grid. The sun or moon icon changes the theme.
 
@@ -83,9 +84,18 @@ Press an anime to open them.
 
 ![Details of an anime](screenshots/scheda.webp)
 
-- **Dove guardarlo** (where to watch): next episode, list of files, links to web pages.
-- **Episodi**: titles and plots; press a title to read the plot. The next episode is at the top.
-- **La tua visione** (your progress): state, episode, rating, languages, friends and notes. You can set several languages, including **Altra lingua sottotitolata** (another language with subtitles).
+At the top you find the icons of the web sites, which search for the anime on each one, your progress, the button to watch and the fields: state, episode, rating, languages and notes. The rest is in closed sections that already show the essentials: press one to open it.
+
+You can set several languages, including **Altra lingua sottotitolata** (another language with subtitles).
+
+- **Episodi**: titles, plots and missing episodes; press a title to read the plot, ▶ to watch it.
+- **Trama** (plot), **Stagioni e opere collegate** (seasons and related works).
+- **Con chi e rewatch** (with whom, rewatches): friends, dates and other viewings.
+- **File**: folders, renaming, moves. The line is red if something is missing.
+- **Altro** (more): visibility to guests, corrections, delete.
+
+In **Con chi e rewatch** and **Altro**:
+
 - **Inizia un rewatch**: new progress that leaves the completed one untouched.
 - **Segui anche con altri** (also watch with others): a second progress for the same series, for example with a friend.
 - **Correggi titolo, sinossi o episodi** (fix title, synopsis or episodes): what you write by hand wins over automatic updates.
@@ -105,24 +115,22 @@ The app reads the folders at start-up, every 6 hours and when you press **Rilegg
 
 Common names are recognised: `Title - 04`, `Title - 2x06`, `Title S02E06`, `Title_Ep_11_SUB_ITA`, and subfolders such as `Season 02` or `Stagione 02`.
 
-In the details, **Scegli un episodio** (choose an episode) shows the files you have: the ones already seen are darker, the missing ones are red.
+In the details, **Episodi** shows the files you have and, in red, the missing ones.
 
-A file holding several episodes, like `Series - 65-66 - Title`, takes a single box, **65-66**. Watching it to the end marks all of its episodes.
+A file can hold several episodes, like `Series - 65-66 - Title`. Watching it to the end marks all of its episodes.
 
-In the list, a red **!** next to **NAS** or **Locale** (this PC) means the series has ended but you are missing some episodes: hover over it to see which. To list them all: **Filtri e ordine → Dove → Con episodi mancanti** (filters, where, with missing episodes).
+In the list, a red **!** next to **NAS** or **Locale** (this PC) means the series has ended but you are missing some episodes: hover over it to see which. To list them all: **Dove → Con episodi mancanti** (where, with missing episodes).
 
 ![Files of a series](screenshots/scheda-file.webp)
 
 ## 6. Watching an episode
 
-**On the PC that runs the app**, ▶ opens VLC. Near the end (90%) the episode is marked as seen; if you stop earlier, next time you resume from there. VLC needs no configuration.
+Videos open **in the browser**, on every device. Near the end (90%) the episode is marked as seen; if you stop earlier, next time you resume from there, even if you started it in VLC.
 
-**With the app on a NAS**, each computer chooses once where to play videos. You can change it in the settings.
+**Apri in VLC** (open in VLC) is the fallback for what the browser cannot play: a format it does not support, or a file that is only on the PC. VLC needs no configuration. With the app on a NAS, each computer asks once where to open it; you can change it in the settings.
 
-![Choosing between browser and VLC](screenshots/dove-guardare.webp)
-
-- **Qui, nel browser** (here, in the browser): for a laptop and away from home. Works with files on the NAS.
-- **In VLC**: for the PC at home. It needs the [helper](#connecting-the-pc). In each card, **Apri i video → Nel browser** (open videos in the browser) applies just that once, even for a finished series.
+- **On the PC at home**: it needs the [helper](#connecting-the-pc). It also opens files that are only on the PC.
+- **On this computer**: for a laptop, also away from home. A small file is downloaded and opens the video in VLC. Files on the NAS only.
 
 ![Player in the browser](screenshots/lettore.webp)
 
@@ -132,7 +140,13 @@ The sliders button opens the player menu:
 - **Sottotitoli** (subtitles): the ones inside the file, in three sizes. The **CC** button turns them on and off. If you listen in Italian and the file has a signs-only track, it appears by itself.
 - **Velocità** (speed): 1×, 1.25×, 1.5× or 2×.
 
-Audio, subtitles, speed and volume are remembered for each series; on a phone you set the volume with its own buttons. At the end of an episode, even one you are watching again, a button opens the next one. On the keyboard: space (pause), arrows (10 seconds back or forward), F (full screen), C (subtitles), M (mute).
+Audio, subtitles, speed and volume are remembered for each series; on a phone you set the volume with its own buttons. On the keyboard: space (pause), arrows (10 seconds back or forward), F (full screen), C (subtitles), M (mute), N (next episode).
+
+**Next episode.** The button is always in the bar, on the right; when an episode ends you also find it in the middle of the video.
+
+- If it is dimmed, press it to read why: last episode, not released yet, not on the NAS yet, only on the PC at home, or a format the browser cannot play.
+- The episode is marked as seen before moving on. If you skip it without watching the final part it is not marked, and the player tells you.
+- **A fine episodio → Passa da solo al successivo** (when an episode ends, go to the next one), in the player menu, starts it after 8 seconds. It is off at first and applies to the browser where you choose it.
 
 > **On a computer, graphics acceleration must be on.** In Chrome or Edge: **Settings → System**, then restart the browser. Without it, HEVC videos play sound on a black screen. This applies to guests too.
 
@@ -140,7 +154,7 @@ The browser plays MP4 and MKV with H.264, HEVC or AV1 video and AAC audio, if th
 
 **Converting files.** [VideoOptimizer](https://github.com/montagutiluca/VideoOptimizer) prepares videos for both the TV and the browser. If you set `cartella_app` in its `config.json` to the app's `dati` folder, it also delivers the list of files to fix and of their languages: the list then shows **Non nel browser** (not in the browser) or **Muto nel browser** (silent in the browser), and the details warn you when the languages you set do not match the files.
 
-**From a web site**: if you open the next episode from a saved link, when you come back the app asks whether you have seen it.
+**From a web site**: if you open a new episode from its link, when you come back the app asks whether you have seen it.
 
 ## 7. Renaming and moving files
 
@@ -219,7 +233,7 @@ The connection uses the AniList application registered for this project. To use 
 This keeps the app always on and reachable from every device. The steps are for QNAP with Container Station; elsewhere, change the paths in `nas/compose.yml`.
 
 1. In the `.env` file on the PC write `ALM_INDIRIZZO` (address of the app, for example `http://192.168.1.10:4777`), `ALM_CONDIVISA` (shared folder of the containers) and, for access from outside, `ALM_DOMINIO` (domain).
-2. On the PC run `npm run nas`: it builds the app and copies it to the NAS. The first time it also copies your list, if you have one.
+2. On the PC run `npm run nas`: it checks the app (needs Edge or Chrome), builds it and copies it to the NAS. If a check fails, nothing is copied. The first time it also copies your list, if you have one.
 3. Copy `nas/compose.yml` to `nas/compose.mio.yml` (ignored by git), replace address, domain and video folder, then paste it into **Container Station → Applications → Create**. If you do not need access from outside, remove the `https` service.
 4. Open the address of the app. To create the password you need the code written in the logs of the `anime-list-manager` container.
 
@@ -306,7 +320,7 @@ Next to the anime there is the **Altri video** (other videos) section: films, TV
 
 ![The other videos section](screenshots/altri-lista.webp)
 
-**Folders.** Besides the anime folder, the app can read other folders without ever changing them. List them in `ALM_ALTRI`: in `nas/compose.yml`, together with the volumes, if the app runs on a NAS; in `.env` if it runs on the PC. After changing the compose file, recreate the application in Container Station: a restart is not enough. If you use the helper, restart it after updating.
+**Folders.** Besides the anime folder, the app can read other folders. By default it never changes them. List them in `ALM_ALTRI`: in `nas/compose.yml`, together with the volumes, if the app runs on a NAS; in `.env` if it runs on the PC. After changing the compose file, recreate the application in Container Station: a restart is not enough. If you use the helper, restart it after updating.
 
 **Adding what you already have.**
 
@@ -327,6 +341,15 @@ New titles start as **Da guardare** (to watch). To mark the ones you have alread
 ![Seasons and episodes of a series](screenshots/altri-scheda.webp)
 
 **Versions.** If you have several files of a film, they stay on the same card: you choose which one to watch.
+
+**Renaming.** To allow it, list the folders in `ALM_ALTRI_SCRIVI`, for example `Film,Telefilm`. If the app runs on a NAS, also remove `:ro` from their volumes and recreate the application in Container Station: a restart is not enough. Then open **File** in the details and press **Rinomina i file** (rename the files).
+
+- Series become `Series - 5x01 - Title`, films `Title (year)`. Names already in order do not change.
+- Titles already in the names stay. If TMDB has a different one, you can pick it.
+- **Dividi in cartelle di stagione** (split into season folders) moves loose files to `Stagione 01`, `Stagione 02`… and renames folders such as `Serie 04` to `Stagione 04`.
+- You see a preview and can undo the last renaming. No file is ever replaced. Specials and home videos are not renamed automatically.
+
+![Renaming a series and splitting it into seasons](screenshots/altri-rinomina.webp)
 
 **Editing by hand.** At the bottom of the card, **Modifica i dati** (edit the data) changes title, type, year, cover, plot and episodes per season. For something that is not among your files use **Aggiungi film o serie** (add film or series).
 
@@ -369,8 +392,9 @@ On the entry page they choose **Ospite** (guest) and enter their name and passwo
 ![Entry page](screenshots/accesso.webp)
 
 - **Home**: resume where you left off, titles to watch together, latest arrivals.
-- **Catalogo** (catalogue): everything they can watch. **Da guardare** adds a title to their list.
-- **La mia lista** (my list): their own states, ratings and notes.
+- **Search**: typing in Home opens the catalogue already filtered. Catalogo and La mia lista share the same filters (type, genre, language, order); on a phone they are behind the **Filtri** button. They survive a reload and the Back button.
+- **Catalogo** (catalogue): everything they can watch. **Da guardare** adds a title to their list; once it is there, the same button shows its state and asks whether to remove it. The title or the image opens the details.
+- **La mia lista** (my list): their own states, ratings and notes. The bin removes a title, after a confirmation. If added again, it returns to **Da guardare** with its episode, rating and notes; a completed one starts over. Shared titles stay where they were.
 - **Insieme** (together): shared titles and where each of you is. If they missed an episode marked together, they press **Non l'ho visto** (I haven't seen it).
 - **Profilo** (the initial at the top): change the password or sign out.
 

@@ -13,7 +13,9 @@
     "nas": "node nas/pubblica.mjs",
     "backup": "node nas/backup.mjs",
     "aiutante": "node aiutante/aiutante.ts",
-    "test": "node --test test/*.test.ts"
+    "test": "node --test test/*.test.ts",
+    "test:browser": "node --test test/browser/*.test.ts",
+    "verifica": "npm run check && npm test && npm run build && npm run test:browser"
   },
   "dependencies": {
     "@fastify/static": "^11.0.0",
@@ -27,6 +29,7 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "playwright-core": "^1.66.1",
     "typescript": "^7.1.2",
     "vite": "^8.4.4"
   }

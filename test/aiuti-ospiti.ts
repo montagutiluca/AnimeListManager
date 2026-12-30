@@ -5,13 +5,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { apriAccesso } from '../server/accesso.ts'
 import { creaApp } from '../server/app.ts'
-import { apriDb } from '../server/db.ts'
+import { apriDb, type DB } from '../server/db.ts'
 
 const sha = (s: string) => createHash('sha256').update(s).digest('hex')
 export type Metodo = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD'
 
 /** Un NAS inventato, con un amministratore e quattro ospiti già entrati. */
-export function casa(t: TestContext, ospiti = true) {
+export function casa(t: TestContext, ospiti = true, altro?: (cartella: string, db: DB) => Partial<Parameters<typeof creaApp>[1]>) {
   const cartella = mkdtempSync(join(tmpdir(), 'alm-c-'))
   const db = apriDb(':memory:')
   db.exec(`INSERT INTO amico (id, nome) VALUES (1, 'Giulia'), (2, 'Marco'), (3, 'Sara'), (4, 'Paolo');
@@ -22,7 +22,7 @@ export function casa(t: TestContext, ospiti = true) {
   const persona = { sale: 'x', impronta: 'x' }
   writeFileSync(percorso, JSON.stringify({ sale: 'x', impronta: 'x', sessioni: [{ impronta: sha(gettoni[0]), usata: Date.now() }],
     ospiti: { sessioni: [1, 2, 3, 4].map((n) => ({ impronta: sha(gettoni[n]), usata: Date.now(), chi: `k${n}` })), persone: { k1: persona, k2: persona, k3: persona, k4: persona } } }))
-  const app = creaApp(db, { dist: join(cartella, 'niente'), hostAmmessi: ['nas'], radici: { locale: cartella, archivio: cartella }, accesso: apriAccesso(percorso), ospiti, cerca: async () => [] })
+  const app = creaApp(db, { dist: join(cartella, 'niente'), hostAmmessi: ['nas'], radici: { locale: cartella, archivio: cartella }, accesso: apriAccesso(percorso), ospiti, cerca: async () => [], ...altro?.(cartella, db) })
   t.after(async () => { await app.close(); rmSync(cartella, { recursive: true, force: true }) })
   const come = (n: number) => {
     const cookie = `alm=${gettoni[n]}`

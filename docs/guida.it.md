@@ -47,7 +47,7 @@ Se hai un NAS che può eseguire contenitori, puoi passare direttamente alla [sez
 **Riempi la lista.** Hai due modi:
 
 - **Aggiungi anime**: scrivi il titolo giapponese o inglese, scegli lo stato e premi Aggiungi.
-- **Confronta**: carica un file XML in formato MyAnimeList, per esempio quello esportato da AnimeWorld. Vedi le differenze e scegli che cosa copiare; niente viene sostituito da solo.
+- **Impostazioni → Confronta con AnimeWorld**: carica un file XML in formato MyAnimeList, per esempio quello esportato da AnimeWorld. Vedi le differenze e scegli che cosa copiare; niente viene sostituito da solo.
 
 ![Ricerca e aggiunta di un anime](screenshots/aggiungi.webp)
 
@@ -63,10 +63,11 @@ Se hai un NAS che può eseguire contenitori, puoi passare direttamente alla [sez
 
 - In alto scegli lo **stato**: In corso, Completati, In pausa, Droppati, Da guardare.
 - **+1** segna visto il prossimo episodio. Hai qualche secondo per premere **Annulla**.
-- **▶** apre il prossimo episodio. Se non hai il file ma hai salvato un link, apre la pagina web.
+- **▶** apre il prossimo episodio nel browser, dal punto in cui eri rimasto. Se il browser non può aprirlo, l'app ti dice perché e, quando si può, propone VLC.
 - I trattini indicano quanti episodi già usciti ti restano da vedere.
 - L'etichetta gialla segnala un episodio appena uscito.
-- Puoi filtrare per amico, genere e posizione dei file, e ordinare anche per novità o episodi da vedere. Il tasto `/` porta alla ricerca.
+- Puoi filtrare per amico, genere e posizione dei file, e ordinare anche per novità o episodi da vedere. I filtri attivi compaiono sopra la lista: premili per toglierli. Il tasto `/` porta alla ricerca.
+- Sul telefono i filtri stanno nel pulsante **Filtri**; Amici, File, Stagioni, Statistiche, Impostazioni e Tema stanno nel **Menu**.
 
 I tre pulsanti a destra cambiano la vista: lista, griglia e griglia compatta. L'icona del sole o della luna cambia il tema.
 
@@ -80,9 +81,18 @@ Premi su un anime per aprirla.
 
 ![Scheda di un anime](screenshots/scheda.webp)
 
-- **Dove guardarlo**: prossimo episodio, elenco dei file, link alle pagine web.
-- **Episodi**: titoli e trame; premi su un titolo per leggere la trama. Quella del prossimo episodio è in cima.
-- **La tua visione**: stato, episodio, voto, lingua, amici e note. Le lingue possono essere più di una, compresa **Altra lingua sottotitolata**.
+In alto trovi le icone dei siti, che cercano l'anime su ognuno, a che punto sei, il pulsante per guardare e i campi: stato, episodio, voto, lingua e note. Il resto è in parti chiuse, che dicono già l'essenziale: premile per aprirle.
+
+Le lingue possono essere più di una, compresa **Altra lingua sottotitolata**.
+
+- **Episodi**: titoli, trame ed episodi mancanti; premi su un titolo per leggere la trama, su ▶ per guardarlo.
+- **Trama**, **Stagioni e opere collegate**.
+- **Con chi e rewatch**: gli amici, le date e le altre visioni.
+- **File**: cartelle, rinomina, spostamenti. La riga è rossa se manca qualcosa.
+- **Altro**: visibilità agli ospiti, correzioni, elimina.
+
+In **Con chi e rewatch** e in **Altro**:
+
 - **Inizia un rewatch**: un nuovo avanzamento, che non tocca quello già completato.
 - **Segui anche con altri**: un secondo avanzamento della stessa serie, per esempio con un amico.
 - **Correggi titolo, sinossi o episodi**: ciò che scrivi a mano ha la precedenza sugli aggiornamenti automatici.
@@ -102,24 +112,22 @@ L'app legge le cartelle all'avvio, ogni 6 ore e quando premi **Rileggi le cartel
 
 I nomi riconosciuti sono i più comuni: `Titolo - 04`, `Titolo - 2x06`, `Titolo S02E06`, `Titolo_Ep_11_SUB_ITA`, e le sottocartelle `Stagione 02`.
 
-Nella scheda, **Scegli un episodio** mostra i file che hai: quelli già visti sono più scuri, quelli mancanti in rosso.
+Nella scheda, **Episodi** mostra i file che hai e, in rosso, quelli che mancano.
 
-Un file che contiene più episodi, come `Serie - 65-66 - Titolo`, occupa un riquadro solo, **65-66**. Vederlo fino in fondo segna tutti i suoi episodi.
+Un file può contenere più episodi, come `Serie - 65-66 - Titolo`. Vederlo fino in fondo segna tutti i suoi episodi.
 
-Nella lista, un **!** rosso accanto a **NAS** o **Locale** dice che la serie è finita ma ti mancano degli episodi: passaci sopra per sapere quali. Per vederle tutte insieme: **Filtri e ordine → Dove → Con episodi mancanti**.
+Nella lista, un **!** rosso accanto a **NAS** o **Locale** dice che la serie è finita ma ti mancano degli episodi: passaci sopra per sapere quali. Per vederle tutte insieme: **Dove → Con episodi mancanti**.
 
 ![File di una serie](screenshots/scheda-file.webp)
 
 ## 6. Guardare un episodio
 
-**Sul PC dove gira l'app**, il pulsante ▶ apre VLC. Verso la fine (90%) l'episodio si segna visto; se ti fermi prima, la volta dopo riparti da lì. Non serve configurare VLC.
+I video si aprono **nel browser**, su ogni dispositivo. Verso la fine (90%) l'episodio si segna visto; se ti fermi prima, la volta dopo riparti da lì, anche se avevi iniziato in VLC.
 
-**Con l'app sul NAS**, ogni computer sceglie una volta dove vedere i video. La scelta si cambia dalle impostazioni.
+**Apri in VLC** è la riserva, per ciò che il browser non può aprire: un formato che non legge, oppure un file che sta solo sul PC. Non serve configurare VLC. Con l'app sul NAS, la prima volta che lo usi ogni computer ti chiede dove aprirlo; la scelta si cambia dalle impostazioni.
 
-![Scelta tra browser e VLC](screenshots/dove-guardare.webp)
-
-- **Qui, nel browser**: per il portatile e fuori casa. Funziona con i file sul NAS.
-- **In VLC**: per il PC di casa. Serve l'[aiutante](#collegare-il-pc). In ogni scheda, **Apri i video → Nel browser** vale per quella volta, anche per una serie già finita.
+- **Sul PC di casa**: serve l'[aiutante](#collegare-il-pc). Apre anche i file che stanno solo sul PC.
+- **Su questo computer**: per il portatile, anche fuori casa. Si scarica un piccolo file che apre il video in VLC. Solo file sul NAS.
 
 ![Lettore nel browser](screenshots/lettore.webp)
 
@@ -129,7 +137,13 @@ Il pulsante con i cursori apre il menu del lettore:
 - **Sottotitoli**: quelli dentro il file, in tre dimensioni. Il pulsante **CC** li accende e li spegne. Se ascolti in italiano e il file ha i soli cartelli, compaiono da soli.
 - **Velocità**: 1×, 1,25×, 1,5× o 2×.
 
-Audio, sottotitoli, velocità e volume restano memorizzati per ogni serie; sul telefono il volume si regola con i suoi tasti. Alla fine di un episodio, anche quando lo riguardi, un pulsante apre il successivo. Con la tastiera: spazio (pausa), frecce (10 secondi avanti o indietro), F (schermo intero), C (sottotitoli), M (togli l'audio).
+Audio, sottotitoli, velocità e volume restano memorizzati per ogni serie; sul telefono il volume si regola con i suoi tasti. Con la tastiera: spazio (pausa), frecce (10 secondi avanti o indietro), F (schermo intero), C (sottotitoli), M (togli l'audio), N (episodio successivo).
+
+**Episodio successivo.** Il pulsante sta sempre nella barra, a destra; a fine episodio lo ritrovi in mezzo al video.
+
+- Se è spento, premilo per leggere il motivo: ultimo episodio, non ancora uscito, non ancora sul NAS, solo sul PC di casa, formato che il browser non apre.
+- L'episodio si segna visto prima di passare al successivo. Se lo salti senza guardare la parte finale non si segna, e il lettore te lo dice.
+- **A fine episodio → Passa da solo al successivo**, nel menu del lettore, lo fa partire dopo 8 secondi. All'inizio è spento e vale per il browser in cui lo scegli.
 
 > **Sul computer serve l'accelerazione grafica attiva.** In Chrome o Edge: **Impostazioni → Sistema**, poi riavvia il browser. Senza, i video HEVC si sentono ma lo schermo resta nero. Vale anche per gli ospiti.
 
@@ -137,7 +151,7 @@ Il browser legge MP4 e MKV con video H.264, HEVC o AV1 e audio AAC, se il dispos
 
 **Convertire i file.** [VideoOptimizer](https://github.com/montagutiluca/VideoOptimizer) prepara i video per la TV e per il browser. Se nel suo `config.json` indichi in `cartella_app` la cartella `dati` dell'app, le consegna anche l'elenco dei file da sistemare e delle lingue: nella lista compaiono **Non nel browser** o **Muto nel browser**, e la scheda ti avvisa se le lingue indicate non corrispondono ai file.
 
-**Da un sito**: se apri il prossimo episodio da un link salvato, quando torni l'app ti chiede se lo hai visto.
+**Da un sito**: se apri un episodio nuovo dal suo link, quando torni l'app ti chiede se lo hai visto.
 
 ## 7. Rinominare e spostare i file
 
@@ -216,7 +230,7 @@ Il collegamento usa l'applicazione AniList registrata per questo progetto. Per u
 Così l'app è sempre accesa e raggiungibile da ogni dispositivo. I passaggi sono per QNAP con Container Station; altrove cambiano i percorsi in `nas/compose.yml`.
 
 1. Nel file `.env` del PC scrivi `ALM_INDIRIZZO` (indirizzo dell'app, per esempio `http://192.168.1.10:4777`), `ALM_CONDIVISA` (cartella condivisa dei contenitori) e, se vuoi l'accesso da fuori, `ALM_DOMINIO`.
-2. Dal PC esegui `npm run nas`: compila l'app e la copia sul NAS. La prima volta copia anche la lista, se ne hai una.
+2. Dal PC esegui `npm run nas`: controlla l'app (serve Edge o Chrome), la compila e la copia sul NAS. Se un controllo fallisce non copia nulla. La prima volta copia anche la lista, se ne hai una.
 3. Copia `nas/compose.yml` in `nas/compose.mio.yml` (git lo ignora), sostituisci indirizzo, dominio e cartella dei video, poi incollalo in **Container Station → Applicazioni → Crea**. Se non ti serve l'accesso da fuori, togli il servizio `https`.
 4. Apri l'indirizzo dell'app. Per creare la password serve il codice scritto nei log del contenitore `anime-list-manager`.
 
@@ -278,7 +292,7 @@ Accanto agli anime c'è la sezione **Altri video**: film, telefilm, cartoni, spe
 
 ![La sezione Altri video](screenshots/altri-lista.webp)
 
-**Cartelle.** L'app può leggere altre cartelle, oltre a quella degli anime, senza mai modificarle. Si indicano con `ALM_ALTRI`: nel file `nas/compose.yml`, insieme ai volumi, se l'app è sul NAS; in `.env` se è sul PC. Se usi l'aiutante, riavvialo dopo l'aggiornamento.
+**Cartelle.** L'app può leggere altre cartelle, oltre a quella degli anime. Di norma non le modifica mai. Si indicano con `ALM_ALTRI`: nel file `nas/compose.yml`, insieme ai volumi, se l'app è sul NAS; in `.env` se è sul PC. Se usi l'aiutante, riavvialo dopo l'aggiornamento.
 
 **Aggiungere ciò che hai già.**
 
@@ -299,6 +313,15 @@ I titoli aggiunti partono da **Da guardare**. Per segnare quelli già visti: **S
 ![Stagioni ed episodi di una serie](screenshots/altri-scheda.webp)
 
 **Versioni.** Se di un film hai più file, stanno nella stessa scheda: scegli tu quale guardare.
+
+**Rinominare.** Per permetterlo, indica le cartelle in `ALM_ALTRI_SCRIVI`, per esempio `Film,Telefilm`. Se l'app è sul NAS togli anche `:ro` dai loro volumi e ricrea l'applicazione in Container Station: riavviarla non basta. Poi, nella scheda, apri **File** e premi **Rinomina i file**.
+
+- Le serie diventano `Serie - 5x01 - Titolo`, i film `Titolo (anno)`. I nomi già in ordine non cambiano.
+- I titoli già scritti nei nomi restano. Se TMDB ne ha uno diverso, puoi scegliere quello.
+- **Dividi in cartelle di stagione** sposta i file sciolti in `Stagione 01`, `Stagione 02`… e rinomina le cartelle come `Serie 04` in `Stagione 04`.
+- Vedi l'anteprima e puoi annullare l'ultima rinomina. Nessun file viene sostituito. Speciali e video personali non si rinominano da soli.
+
+![Rinomina di una serie, divisa in stagioni](screenshots/altri-rinomina.webp)
 
 **Correggere a mano.** In fondo alla scheda, **Modifica i dati** cambia titolo, tipo, anno, copertina, trama ed episodi per stagione. Per qualcosa che non è tra i file usa **Aggiungi film o serie**.
 
@@ -341,8 +364,9 @@ Dalla pagina d'ingresso si sceglie **Ospite** e si entra con nome e password.
 ![Pagina d'ingresso](screenshots/accesso.webp)
 
 - **Home**: riprendi da dove eri, titoli da vedere insieme, ultimi arrivi.
-- **Catalogo**: tutto ciò che si può guardare. **Da guardare** lo aggiunge alla lista.
-- **La mia lista**: stati, voti e note personali.
+- **Ricerca**: scrivendo in Home si apre il Catalogo già filtrato. Catalogo e La mia lista hanno gli stessi filtri (tipo, genere, lingua, ordine); sul telefono sono nel pulsante **Filtri**. Ricaricando la pagina o tornando indietro restano.
+- **Catalogo**: tutto ciò che si può guardare. **Da guardare** lo aggiunge alla lista; se c'è già, lo stesso pulsante mostra lo stato e chiede se toglierlo. La scheda si apre dal titolo o dall'immagine.
+- **La mia lista**: stati, voti e note personali. Il cestino toglie un titolo, dopo una conferma. Aggiunto di nuovo, torna in **Da guardare** con episodio, voto e note; se era completato riparte dall'inizio. I titoli condivisi restano dov'erano.
 - **Insieme**: i titoli condivisi e a che punto siete. Se un episodio segnato insieme non lo hai visto, premi **Non l'ho visto**.
 - **Profilo** (l'iniziale in alto): cambia la password o esci.
 

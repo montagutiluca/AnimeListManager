@@ -1,38 +1,46 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { chiama, orologio, sigla, tratto, unico, type Dati } from './api.ts'
+import type { Perche } from './dopo.ts'
 import { Comandi, MISURE, Sottotitoli, type Misura, type Scelte } from './Comandi.tsx'
 import { Icona } from './Icone.tsx'
 import { leggeHevc, senzaImmagini } from './aiutoVideo.ts'
-import { ANDROID, TELEFONO } from './schermo.ts'
+import { SOLO_VLC } from './guarda.ts'
+import { perVlc, scaricaLista } from './vlc.ts'
+import { TELEFONO } from './schermo.ts'
 import { accendi, attuale, conAudio, conSottotitoli, conVolume, daRicordare, vociAudio, vociSottotitoli, type Preferenze, type Tracce } from './tracce.ts'
 
 export interface Aperto { visione: number; file: number; episodio: number; fino: number; inizio: number }
 /** `inizio` e `conta`: li dice il server a chi non li sa prima di aprire. */
 export interface Collegamento { url: string; nome?: string; inizio?: number; conta?: boolean; impossibile?: boolean; tracce?: Tracce; preferenze?: Preferenze }
 
-/** Formati che nessun browser apre. */
-const SOLO_VLC = /\.(avi|wmv|ogm|ts)$/i
 const VISTO = 0.9
 const OGNI = 10_000
+/** Con la partenza automatica, secondi per ripensarci. */
+const CONTO = 8
+const CONTINUA = 'lettore-continua'
 /** Senza movimento i comandi spariscono. */
 const SPARISCONO = 3000
 
-/** Indirizzo con cui Chrome su Android passa il video a VLC; se VLC manca, apre il Play Store. */
-function perVlc(url: string, titolo: string, secondi: number): string {
-  const u = new URL(url, location.href)
-  if (!ANDROID) return `vlc://${u.href}`
-  const extra = [`S.title=${encodeURIComponent(titolo)}`, `B.from_start=${secondi > 0 ? 'false' : 'true'}`, ...(secondi > 0 ? [`l.position=${Math.floor(secondi * 1000)}`] : [])]
-  return `intent://${u.host}${u.pathname}#Intent;scheme=${u.protocol.slice(0, -1)};action=android.intent.action.VIEW;type=video/*;package=org.videolan.vlc;${extra.join(';')};end`
+export interface Avanti {
+  episodio: number
+  /** Perché non si può aprire; null se si può. */
+  perche: Perche | null
+  /** Quando esce, se si sa. */
+  quando?: string
+  apri: () => void
 }
-
-/** Su un computer nessun indirizzo web apre VLC: si scarica una lista con dentro il video, e VLC la apre. */
-function scaricaLista(url: string, titolo: string, secondi: number) {
-  const righe = ['#EXTM3U', `#EXTINF:-1,${titolo}`, ...(secondi > 0 ? [`#EXTVLCOPT:start-time=${Math.floor(secondi)}`] : []), new URL(url, location.href).href]
-  const a = document.createElement('a')
-  a.href = URL.createObjectURL(new Blob([righe.join('\n') + '\n'], { type: 'audio/x-mpegurl' }))
-  a.download = `${titolo.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120)}.m3u8`
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(a.href), 10_000)
+/** Perché l'episodio dopo non si può aprire. */
+function motivo(anime: Dati, a: Avanti): string {
+  const lui = `L'episodio ${sigla(anime, a.episodio)}`
+  switch (a.perche) {
+    case 'cerco': return 'Cerco l\'episodio successivo…'
+    case 'ignoto': return 'Non riesco a sapere se c\'è un altro episodio: controlla la connessione.'
+    case 'ultimo': return 'Questo è l\'ultimo episodio.'
+    case 'non_uscito': return `${lui} non è ancora uscito${a.quando ? `: esce ${a.quando}` : ''}.`
+    case 'pc': return `${lui} è solo sul PC di casa: per vederlo qui va spostato sul NAS.`
+    case 'formato': return `${lui} è in un formato che il browser non apre.`
+    default: return `${lui} non è ancora sul NAS.`
+  }
 }
 
 export function Lettore({ anime, aperto, collega, salvataggio, preferenze, conta, chiudi, chiuso, visto, passaAVlc, avanti, nota, messaggio }: {
@@ -48,11 +56,11 @@ export function Lettore({ anime, aperto, collega, salvataggio, preferenze, conta
   /** Il video non serve più. */
   chiuso?: (url: string) => void
   /** Posizione salvata; `segnato` se l'episodio risulta visto. */
-  visto: (segnato: boolean) => void
+  visto: (segnato: boolean) => void | Promise<void>
   /** null: si guarda solo nel browser. */
   passaAVlc: (() => void) | null
-  /** L'episodio dopo, se è sul NAS. */
-  avanti: { episodio: number; apri: () => void } | null
+  /** L'episodio dopo. null: è un video unico. */
+  avanti: Avanti | null
   nota?: string
   messaggio: ReactNode
 }) {
@@ -62,6 +70,12 @@ export function Lettore({ anime, aperto, collega, salvataggio, preferenze, conta
   const [problema, setProblema] = useState('')
   const [impossibile, setImpossibile] = useState(false)
   const [finito, setFinito] = useState(false)
+  // Passaggio all'episodio dopo: prima si salva, poi si apre con la lista già aggiornata.
+  const [passando, setPassando] = useState(false)
+  const [passa, setPassa] = useState(false)
+  const [detto, setDetto] = useState<{ testo: string } | null>(null)
+  const [continua, setContinua] = useState(() => localStorage.getItem(CONTINUA) === 'si')
+  const [conto, setConto] = useState<number | null>(null)
   const [punto, setPunto] = useState(aperto.inizio)
   const schermo = useRef<HTMLDivElement>(null)
   const [scelte, setScelte] = useState<Preferenze>({})
@@ -77,14 +91,15 @@ export function Lettore({ anime, aperto, collega, salvataggio, preferenze, conta
   const quale = unico(anime) ? '' : !anime.stagioni ? `${aperto.fino > aperto.episodio ? 'Episodi' : 'Episodio'} ${tratto(aperto.episodio, aperto.fino)}`
     : !Number.isInteger(aperto.episodio) ? 'Speciale' : aperto.fino > aperto.episodio ? `Episodi ${sigla(anime, aperto.episodio)}-${sigla(anime, aperto.fino)}` : `Episodio ${sigla(anime, aperto.episodio)}`
   const titolo = quale ? `${anime.titolo}, ${quale.toLowerCase()}` : anime.titolo
+  const unEpisodio = aperto.fino > aperto.episodio ? 'il file di questi episodi' : `l'episodio ${sigla(anime, aperto.episodio)}`
   // Si aggiornano a ogni istante: non servono al disegno.
-  const s = useRef({ mandato: 0, secondi: -1, segnato: false, conta: false, prima: 0, guardati: 0, riaperto: false, da: aperto.inizio, fermo: false, volume: 1, muto: false })
+  const s = useRef({ mandato: 0, secondi: -1, segnato: false, invio: Promise.resolve(false) as Promise<boolean>, insiste: false, conta: false, prima: 0, guardati: 0, riaperto: false, da: aperto.inizio, fermo: false, volume: 1, muto: false })
 
   useEffect(() => { finestra.current?.showModal() }, [])
   useEffect(() => {
-    s.current = { mandato: 0, secondi: -1, segnato: false, conta, prima: aperto.inizio, guardati: 0, riaperto: false, da: aperto.inizio, fermo: false, volume: s.current.volume, muto: s.current.muto }
+    s.current = { mandato: 0, secondi: -1, segnato: false, invio: Promise.resolve(false), insiste: false, conta, prima: aperto.inizio, guardati: 0, riaperto: false, da: aperto.inizio, fermo: false, volume: s.current.volume, muto: s.current.muto }
     let vale = true
-    setSorgente(null); setProblema(''); setImpossibile(false); setFinito(false); setPunto(aperto.inizio); setMenu(false); setAttesa(false)
+    setSorgente(null); setProblema(''); setImpossibile(false); setFinito(false); setPunto(aperto.inizio); setMenu(false); setAttesa(false); setPassando(false); setConto(null)
     collega().then((d) => {
       if (!vale) return chiuso?.(d.url)
       if (d.inizio !== undefined) { setPunto(d.inizio); s.current.prima = s.current.da = d.inizio }
@@ -116,8 +131,55 @@ export function Lettore({ anime, aperto, collega, salvataggio, preferenze, conta
       void fetch(`/api${salvataggio}`, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) }).then(async (r) => visto(r.ok && (await r.json() as { visto: boolean }).visto)).catch(() => {})
       return
     }
-    chiama<{ visto: boolean }>('POST', salvataggio, corpo).then((r) => { if (r.visto) visto(true) }, () => { x.secondi = -1; if (oltre) x.segnato = false })
+    x.invio = chiama<{ visto: boolean }>('POST', salvataggio, corpo).then(async (r) => { if (r.visto) await visto(true); return r.visto }, () => { x.secondi = -1; if (oltre) x.segnato = false; return false })
   }
+
+  // ---------- Episodio successivo ----------
+  const dico = (testo: string) => { setDetto({ testo }); muovi() }
+  useEffect(() => {
+    if (!detto) return
+    const t = setTimeout(() => setDetto(null), 7000)
+    return () => clearTimeout(t)
+  }, [detto])
+  const vaiAvanti = async () => {
+    if (!avanti || passando) return
+    // A fine episodio il motivo è già scritto in mezzo al video.
+    if (avanti.perche) return finito ? muovi() : dico(motivo(anime, avanti))
+    const x = s.current
+    setConto(null)
+    setDetto(null)
+    setPassando(true)
+    if (x.conta) {
+      manda()
+      const vicino = x.segnato
+      const segnato = vicino && await x.invio
+      // Il video può essere cambiato, o la finestra chiusa, mentre il NAS rispondeva.
+      if (s.current !== x) return
+      if (vicino && !segnato && !x.insiste) {
+        x.insiste = true
+        setPassando(false)
+        return dico(`Il NAS non risponde: ${unEpisodio} non è segnato visto. Ripremi per passare.`)
+      }
+      if (!segnato) dico(`${unEpisodio[0].toUpperCase()}${unEpisodio.slice(1)} non è segnato come visto${vicino ? '' : ': non hai guardato la parte finale'}.`)
+    }
+    setPassa(true)
+  }
+  // In un effetto: così `avanti` è già quello calcolato sulla lista riletta.
+  useEffect(() => {
+    if (!passa) return
+    setPassa(false)
+    if (avanti && !avanti.perche) avanti.apri()
+    else setPassando(false)
+  }, [passa])
+  const successivo = useRef(vaiAvanti)
+  successivo.current = vaiAvanti
+  const pronta = avanti !== null && !avanti.perche
+  useEffect(() => { setConto(finito && continua && pronta ? CONTO : null) }, [finito, continua, pronta])
+  useEffect(() => {
+    if (conto === null) return
+    const t = setTimeout(() => { if (conto > 1) setConto(conto - 1); else void successivo.current() }, 1000)
+    return () => clearTimeout(t)
+  }, [conto])
   const ultimo = useRef(manda)
   ultimo.current = manda
   // Con Indietro la finestra sparisce senza chiudersi: qui il video c'è ancora e la posizione si salva.
@@ -172,6 +234,7 @@ export function Lettore({ anime, aperto, collega, salvataggio, preferenze, conta
     scegliSottotitoli: (v) => ricorda(conSottotitoli(sorgente?.tracce, scelte, v)),
     scegliVelocita: (v) => ricorda({ ...scelte, velocita: v }),
     scegliMisura: (m) => { setMisura(m); localStorage.setItem('sottotitoli', m) },
+    continua: avanti && { acceso: continua, cambia: (si) => { setContinua(si); localStorage.setItem(CONTINUA, si ? 'si' : 'no') } },
     alterna: daAccendere === null ? null : () => {
       if (sottotitoli) spenti.current = sottotitoli.valore
       comandi.scegliSottotitoli(sottotitoli ? 'no' : testi.find((v) => v.valore === spenti.current && !v.no)?.valore ?? daAccendere)
@@ -275,6 +338,7 @@ export function Lettore({ anime, aperto, collega, salvataggio, preferenze, conta
     else if (t.key.toLowerCase() === 'f') schermoIntero()
     else if (t.key.toLowerCase() === 'm') e.muted = !e.muted
     else if (t.key.toLowerCase() === 'c' && comandi.alterna) comandi.alterna()
+    else if (t.key.toLowerCase() === 'n' && avanti && !t.repeat) void vaiAvanti()
     else return
     t.preventDefault()
   }
@@ -286,6 +350,8 @@ export function Lettore({ anime, aperto, collega, salvataggio, preferenze, conta
     document.addEventListener('keydown', f)
     return () => document.removeEventListener('keydown', f)
   }, [])
+  const invito = finito && avanti !== null && !menu
+  const dice = detto?.testo ?? (passando ? 'Salvo e passo al successivo…' : '')
   const inVlc = sorgente && passaAVlc && (!TELEFONO
     ? <button className={impossibile ? 'primario' : ''} onClick={() => { video.current?.pause(); scaricaLista(sorgente.url, titolo, punto); passaAVlc() }}><Icona nome="play" />Scarica per VLC</button>
     : <a className={`pulsante ${impossibile ? 'primario' : ''}`} href={perVlc(sorgente.url, titolo, punto)} onClick={() => { video.current?.pause(); passaAVlc() }}><Icona nome="play" />Apri in VLC</a>
@@ -307,9 +373,21 @@ export function Lettore({ anime, aperto, collega, salvataggio, preferenze, conta
             onWaiting={() => setAttesa(true)} onPlaying={() => setAttesa(false)} onCanPlay={() => setAttesa(false)} onVolumeChange={volumeCambiato} />}
           {(!sorgente || attesa) && <p className="carico" role="status">{sorgente ? 'Carico…' : 'Preparo il video…'}</p>}
           {sorgente && sottotitoli && <Sottotitoli video={video} url={sorgente.url} indice={sottotitoli.indice} misura={misura} />}
-          {intero && <p className="quale comandi">{titolo}</p>}
-          {sorgente && <Comandi key={`comandi ${sorgente.url}`} video={video} scelte={comandi} menu={menu} setMenu={setMenu} intero={intero} schermoIntero={schermoIntero} salta={salta} />}
-          {intero && finito && avanti && <button className="primario dopo" onClick={avanti.apri}><Icona nome="play" piena />Episodio {sigla(anime, avanti.episodio)}</button>}
+          {intero && TELEFONO && <p className="quale comandi">{titolo}</p>}
+          {sorgente && <Comandi key={`comandi ${sorgente.url}`} video={video} scelte={comandi} menu={menu} setMenu={setMenu} intero={intero} schermoIntero={schermoIntero} salta={salta} titolo={intero && !TELEFONO ? titolo : ''} dico={dico} finale={finito && avanti !== null}
+            avanti={avanti && { nome: avanti.perche ? `Episodio successivo. ${motivo(anime, avanti)}` : `Episodio successivo: ${sigla(anime, avanti.episodio)}`, spento: avanti.perche !== null || passando, vai: () => void vaiAvanti() }} />}
+          {invito && avanti && (
+            <div className="finale">
+              {avanti.perche ? <p aria-hidden="true">{motivo(anime, avanti)}</p> : <>
+                {dice && <p aria-hidden="true">{dice}</p>}
+                {conto !== null && <p aria-hidden="true">Parte tra {conto} second{conto === 1 ? 'o' : 'i'}</p>}
+                <button className="primario" disabled={passando} onClick={() => void vaiAvanti()}><Icona nome="successivo" piena />Episodio {sigla(anime, avanti.episodio)}</button>
+              </>}
+              {conto !== null ? <button onClick={() => setConto(null)}>Resta qui</button> : TELEFONO && <button onClick={pausa}><Icona nome="ripeti" />Rivedi</button>}
+            </div>
+          )}
+          {/* A fine episodio si legge nell'invito, che altrimenti resterebbe coperto: qui resta per chi ascolta. */}
+          <p className={invito ? 'nascosto' : 'detto'} role="status">{dice || (invito && avanti?.perche ? motivo(anime, avanti) : '')}</p>
         </div>
       )}
       {impossibile && (
@@ -317,10 +395,11 @@ export function Lettore({ anime, aperto, collega, salvataggio, preferenze, conta
       )}
       {problema && <p role="alert" className="errore">{problema}</p>}
       <div className="azioni">
-        {avanti && (finito || s.current.segnato) && <button className="primario" onClick={avanti.apri}><Icona nome="play" piena />Episodio {sigla(anime, avanti.episodio)}</button>}
+        {/* Senza video non c'è nemmeno la barra. */}
+        {impossibile && pronta && <button onClick={() => void vaiAvanti()}><Icona nome="successivo" piena />Episodio {sigla(anime, avanti!.episodio)}</button>}
         {inVlc}
       </div>
-      {!impossibile && sorgente && <p className="tenue">{!TELEFONO && 'Tasti: spazio per la pausa, frecce per andare avanti o indietro di 10 secondi, F per lo schermo intero, C per i sottotitoli, M per l\'audio. '}{passaAVlc && <>VLC serve solo per le lingue che il browser non sa leggere e per i sottotitoli fatti di immagini{!TELEFONO && ': apri il file che si scarica, su un computer con VLC installato'}.</>}</p>}
+      {!impossibile && sorgente && <p className="tenue">{!TELEFONO && 'Tasti: spazio per la pausa, frecce per andare avanti o indietro di 10 secondi, F per lo schermo intero, C per i sottotitoli, M per l\'audio'}{!TELEFONO && (avanti ? ', N per l\'episodio successivo. ' : '. ')}{passaAVlc && <>VLC serve solo per le lingue che il browser non sa leggere e per i sottotitoli fatti di immagini{!TELEFONO && ': apri il file che si scarica, su un computer con VLC installato'}.</>}</p>}
       {nota && <p className="tenue">{nota}</p>}
       {messaggio}
     </dialog>
