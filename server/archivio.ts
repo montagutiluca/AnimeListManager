@@ -564,8 +564,8 @@ export function fileDi(db: DB, animeId: number, scrivibili: string[] = []) {
   if (m) luoghi.find((l) => l.luogo === m.luogo)!.mancano = m.episodi
   return {
     file: file.map(({ id, luogo, episodio, da, fino, percorso }) => ({ id, luogo, episodio, da, fino, nome: basename(percorso) })),
-    riepiloghi: (db.prepare(`SELECT f.id, f.luogo, f.percorso, c.episodio FROM collegamento_tutti c JOIN file f ON f.id = c.file_id
-      WHERE c.riepilogo = 1 AND c.anime_id = ? ORDER BY c.episodio, f.luogo DESC, f.percorso`).all(animeId) as { id: number; luogo: Luogo; percorso: string; episodio: number }[])
+    riepiloghi: (db.prepare(`SELECT f.id, f.luogo, f.percorso, f.stagione, c.episodio FROM collegamento_tutti c JOIN file f ON f.id = c.file_id
+      WHERE c.riepilogo = 1 AND c.anime_id = ? ORDER BY c.episodio, f.luogo DESC, f.percorso`).all(animeId) as { id: number; luogo: Luogo; percorso: string; stagione: number; episodio: number }[])
       .map(({ percorso, ...f }) => ({ ...f, nome: basename(percorso) })),
     singoli: tutti.filter((f) => f.singolo && f.episodio === f.da).map((f) => ({ id: f.id, nome: basename(f.percorso), episodio: f.episodio })),
     luoghi: luoghi.map((l) => ({ ...l, assenti: scrivi(l.mancano) })),

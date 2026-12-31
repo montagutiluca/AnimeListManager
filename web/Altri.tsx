@@ -330,13 +330,29 @@ export function AggiungiAltro({ chiudi, carica, apri }: { chiudi: () => void; ca
 
 // ---------- Scheda ----------
 
+/** "Serie - 4x15 (S1) - Il ponte.mp4" -> "Il ponte" */
+const nomeSpeciale = (nome: string) => /\d+x\d+\w*(?:\s*\(S\d+\))?\s*-\s*(.+)\.\w+$/i.exec(nome)?.[1] ?? nome.replace(/\.\w+$/, '')
+
 /** Stagioni con dentro gli episodi. Se ne apre una per volta: con 9 stagioni la scheda resta corta. */
 export function Stagioni({ v, scheda, guarda }: { v: Visione; scheda: DatiScheda; guarda: Apre }) {
   const stagioni = v.anime.stagioni ?? []
   const qui = useSchermo() === 'qui'
   const prossima = v.stato === 'completato' ? undefined : stagioni.find((s) => v.episodio + 1 >= s.primo && v.episodio + 1 < s.primo + s.episodi)
   const [aperta, setAperta] = useState<number | null>(prossima?.numero ?? (stagioni.length === 1 ? stagioni[0].numero : null))
-  const speciali = scheda.riepiloghi ?? []
+  const tutti = (scheda.riepiloghi ?? []).filter((r) => !qui || r.luogo === 'archivio')
+  // Con una stagione vera stanno al loro posto tra gli episodi; gli altri in un gruppo a parte.
+  const suoi = (s: (typeof stagioni)[number]) => tutti.filter((r) => r.stagione === s.numero && r.episodio >= s.primo - 1 && r.episodio < s.primo + s.episodi)
+  const alPosto = new Set(stagioni.flatMap(suoi))
+  const speciali = tutti.filter((r) => !alPosto.has(r))
+  const speciale = (r: (typeof tutti)[number]) => {
+    const nome = nomeSpeciale(r.nome)
+    return (
+      <li key={`s${r.id}`} data-visto={r.episodio < v.episodio}>
+        <span>{nome}<small>Speciale, non conta come episodio</small></span>
+        <button className="guarda" title={`Guarda ${nome}`} aria-label={`Guarda lo speciale ${nome}`} onClick={() => guarda(v, unFile(r), dopo(r.episodio))}><Icona nome="play" piena /></button>
+      </li>
+    )
+  }
   const testi = new Map(scheda.episodi.map((e) => [e.numero, e]))
   const file = new Map<number, DatiScheda['file']>()
   for (const f of scheda.file) if (!qui || f.luogo === 'archivio') file.set(f.episodio, [...(file.get(f.episodio) ?? []), f])
@@ -384,7 +400,7 @@ export function Stagioni({ v, scheda, guarda }: { v: Visione; scheda: DatiScheda
               </button>
               {aperta === s.numero && <>
                 {disco.length > 0 && <p className="tenue">Questa stagione è in {disco.length === 1 ? 'un\'immagine' : `${disco.length} immagini`} di disco (ISO), che l'app non può aprire: {disco.map((d) => d.nome).join(', ')}.</p>}
-                <ol className="righe episodi">{Array.from({ length: s.episodi }, (_, i) => riga(s.primo + i))}</ol>
+                <ol className="righe episodi">{Array.from({ length: s.episodi + 1 }, (_, i) => s.primo - 1 + i).flatMap((n) => [...(n >= s.primo ? [riga(n)] : []), ...suoi(s).filter((r) => r.episodio === n).map(speciale)])}</ol>
               </>}
             </li>
           )

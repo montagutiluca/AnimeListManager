@@ -80,6 +80,31 @@ test('legge serie, film e video personali dal percorso', () => {
   assert.equal(leggiVideo('Film/leggimi.txt'), null)
 })
 
+test('uno speciale "(S1)" sta prima dell\'episodio e non ne prende il posto', async () => {
+  const v = (f: string) => { const x = leggiVideo(`Telefilm/A-D/Rotta/Stagione 02/${f}.mp4`)!; return [x.stagione, x.episodio, x.fino, x.speciale] }
+  assert.deepEqual(v('Rotta - 2x03 (S1) - Il faro'), [2, 2, 2, true])
+  assert.deepEqual(v('Rotta - 2x03 (s12) - Il faro'), [2, 2, 2, true])
+  assert.deepEqual(v('Rotta - 2x01 (S1) - Il faro'), [2, 0, 0, true])
+  // Il resto non cambia: numeri tra parentesi nel titolo ed episodi normali.
+  assert.deepEqual(v('Rotta - 2x03 - Il faro (S1)'), [2, 3, 3, false])
+  assert.deepEqual(v('Rotta - 2x03 (1) - Il faro'), [2, 3, 3, false])
+
+  const tmdb = tmdbFinto({}, { 7: { name: 'Lost', original_name: 'Lost', first_air_date: '2004-01-01', overview: '', quanti: [2, 3] } })
+  const { db, altri, chiama } = prepara([...stagione('Lost', 1, 2), ...stagione('Lost', 2, 2),
+    ...['2x01 (S1) - Prologo', '2x02 (S2) - Seconda', '2x02 (S1) - Prima', '2x03 (S1) - Il ponte'].map((n) => `Telefilm/Lost/Serie 02/Lost - ${n}.mkv`)], tmdb)
+  await chiama('POST', '/altri/scansiona')
+  await altri.cerca()
+  await chiama('POST', '/altri/conferma', { scelte: [{ chiave: elencoOpere(db)[0].chiave, come: 'tmdb', tmdb: { tipo: 'tv', id: 7 } }] })
+  await altri.aggiorna()
+  const [x] = (await chiama('GET', '/lista')).corpo.visioni
+  // Il 2x03 non c'è: lo speciale che lo precede non lo sostituisce.
+  assert.deepEqual([x.anime.episodi, x.mancano.episodi], [5, '2x03'])
+  const s = (await chiama('GET', `/anime/${x.anime_id}`)).corpo
+  assert.deepEqual(s.file.map((f: { episodio: number; nome: string }) => [f.episodio, f.nome.slice(7, 11)]), [[1, '1x01'], [2, '1x02'], [3, '2x01'], [4, '2x02']])
+  assert.deepEqual(s.versioni, [])
+  assert.deepEqual(s.riepiloghi.map((r: { episodio: number; stagione: number; nome: string }) => [r.episodio, r.stagione, r.nome.slice(19, -4)]), [[2, 2, 'Prologo'], [3, 2, 'Prima'], [3, 2, 'Seconda'], [4, 2, 'Il ponte']])
+})
+
 test('sicuro solo se il titolo coincide e non ci sono omonimi altrettanto noti', () => {
   const v = (titolo: string, x = {}) => ({ titolo, altri: [], deboli: [], anno: null, ...x })
   assert.equal(scegli(v('Aladdin'), [c(1, 'Aladdin', { voti: 9000 }), c(2, 'Aladdin', { voti: 8000 })]).sicuro, false)

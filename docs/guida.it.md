@@ -323,6 +323,15 @@ I titoli aggiunti partono da **Da guardare**. Per segnare quelli già visti: **S
 
 ![Rinomina di una serie, divisa in stagioni](screenshots/altri-rinomina.webp)
 
+**Speciali tra due episodi.** Un film TV o uno speciale può stare al suo posto nella cronologia di una serie, senza contare come episodio.
+
+1. Rinomina il file a mano, per esempio da Esplora file: dopo il numero dell'episodio **che lo segue** scrivi `(S1)`. `Serie - 4x15 (S1) - Titolo` si guarda prima del 4x15.
+2. Se nello stesso punto ce ne sono altri, usa `(S2)`, `(S3)` nell'ordine in cui vanno visti.
+3. Metti il file nella cartella di quella stagione.
+4. In **Altri video** apri **Abbina i file** e premi **Rileggi le cartelle**.
+
+Nella scheda lo trovi tra gli episodi, con il suo play. Un prologo si può chiamare anche `1x00`: compare all'inizio della stagione. Gli ospiti non vedono gli speciali.
+
 **Correggere a mano.** In fondo alla scheda, **Modifica i dati** cambia titolo, tipo, anno, copertina, trama ed episodi per stagione. Per qualcosa che non è tra i file usa **Aggiungi film o serie**.
 
 **Video personali.** I video nella cartella `Amatoriali`, e nelle cartelle indicate con `ALM_PRIVATE`, compaiono con il nome del file e non vengono mai cercati su internet.

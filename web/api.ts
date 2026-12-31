@@ -133,7 +133,7 @@ export interface DatiScheda {
   /** Il file migliore per il browser, episodio per episodio. Assente finché il server sul NAS non viene riavviato. */
   sulNas?: { numero: number; fino: number; web: boolean; file: number }[]
   /** Riepiloghi e speciali senza numero proprio ("13R"): si vedono dopo l'episodio indicato e non contano. Assente finché il server sul NAS non viene riavviato. */
-  riepiloghi?: { id: number; luogo: Luogo; episodio: number; nome: string }[]
+  riepiloghi?: { id: number; luogo: Luogo; episodio: number; stagione?: number; nome: string }[]
   /** Altri file dello stesso episodio. */
   versioni?: { id: number; luogo: Luogo; episodio: number; nome: string; dove: string }[]
   /** Immagini di dischi, che l'app non apre. */

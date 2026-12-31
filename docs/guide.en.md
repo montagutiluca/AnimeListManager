@@ -351,6 +351,15 @@ New titles start as **Da guardare** (to watch). To mark the ones you have alread
 
 ![Renaming a series and splitting it into seasons](screenshots/altri-rinomina.webp)
 
+**Specials between two episodes.** A TV film or a special can take its place in the chronology of a series without counting as an episode.
+
+1. Rename the file by hand, for example in File Explorer: write `(S1)` after the number of the episode **that follows it**. `Series - 4x15 (S1) - Title` comes before 4x15.
+2. If there are more in the same spot, use `(S2)`, `(S3)` in viewing order.
+3. Put the file in the folder of that season.
+4. In **Altri video** open **Abbina i file** (match the files) and press **Rileggi le cartelle** (read the folders again).
+
+In the details you find it among the episodes, with its own play button. A prologue can also be named `1x00`: it appears at the start of the season. Guests do not see specials.
+
 **Editing by hand.** At the bottom of the card, **Modifica i dati** (edit the data) changes title, type, year, cover, plot and episodes per season. For something that is not among your files use **Aggiungi film o serie** (add film or series).
 
 **Home videos.** Videos in the `Amatoriali` folder, and in the folders listed in `ALM_PRIVATE`, appear with their file name and are never looked up online.

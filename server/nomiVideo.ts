@@ -21,7 +21,7 @@ export interface Video {
   stagione: number
   episodio: number | null
   fino: number | null
-  /** Stagione 0 o episodio 0: non conta come episodio. */
+  /** Stagione 0, episodio 0 o "4x15 (S1)": non conta come episodio. `episodio` è quello dopo cui si guarda. */
   speciale: boolean
   /** La stagione è scritta nel nome del file, non dedotta dalla cartella. */
   certa: boolean
@@ -200,9 +200,11 @@ export function leggiVideo(percorso: string, o: Opzioni = {}): Video | null {
   if (!sicuri && !nomi.length) nomi.push(spazi(file))
   const [titolo] = nomi
   const anno = /\(((?:19|20)\d\d)\)/.exec(cartella)?.[1]
+  // "4x15 (S1) - Titolo": speciale da guardare prima del 4x15, quindi dopo il 4x14.
+  const prima = n && n.episodio > 0 && /^\s*\(S\d{1,2}\)/i.test(n.dopo) ? n.episodio - 1 : null
   const stagione = num?.stagione ?? stagioneDi(sotto) ?? stagioneDi(/stagione/i.test(cartella) ? [cartella] : []) ?? (disco ? Number(/\bs0*(\d{1,2})\b/i.exec(file)?.[1] ?? 1) : 1)
   return {
     chiave: `s|${canonico(titolo)}`, titolo, altri: nomi.slice(1), deboli: [], anno: anno ? Number(anno) : null, serie: true, stagione,
-    episodio: num?.episodio ?? null, fino: num?.fino ?? null, speciale: stagione === 0 || num?.episodio === 0, certa: num?.stagione != null, genere: scena >= 0 ? 'spettacolo' : null,
+    episodio: prima ?? num?.episodio ?? null, fino: prima ?? num?.fino ?? null, speciale: prima !== null || stagione === 0 || num?.episodio === 0, certa: num?.stagione != null, genere: scena >= 0 ? 'spettacolo' : null,
   }
 }
