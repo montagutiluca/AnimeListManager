@@ -9,7 +9,7 @@ import { perVlc, scaricaLista } from './vlc.ts'
 import { TELEFONO } from './schermo.ts'
 import { accendi, attuale, conAudio, conSottotitoli, conVolume, daRicordare, vociAudio, vociSottotitoli, type Preferenze, type Tracce } from './tracce.ts'
 
-export interface Aperto { visione: number; file: number; episodio: number; fino: number; inizio: number }
+export interface Aperto { visione: number; file: number; episodio: number; fino: number; inizio: number; speciale?: { id: number; nome: string } }
 /** `inizio` e `conta`: li dice il server a chi non li sa prima di aprire. */
 export interface Collegamento { url: string; nome?: string; inizio?: number; conta?: boolean; impossibile?: boolean; tracce?: Tracce; preferenze?: Preferenze }
 
@@ -23,19 +23,23 @@ const SPARISCONO = 3000
 
 export interface Avanti {
   episodio: number
+  /** Viene uno speciale: il suo nome. */
+  speciale?: string
   /** Perché non si può aprire; null se si può. */
   perche: Perche | null
   /** Quando esce, se si sa. */
   quando?: string
   apri: () => void
 }
+/** "Episodio 2x05", oppure "Speciale: Il ponte". */
+const nomeDopo = (anime: Dati, a: Avanti) => (a.speciale ? `Speciale: ${a.speciale}` : `Episodio ${sigla(anime, a.episodio)}`)
 /** Perché l'episodio dopo non si può aprire. */
 function motivo(anime: Dati, a: Avanti): string {
   const lui = `L'episodio ${sigla(anime, a.episodio)}`
   switch (a.perche) {
     case 'cerco': return 'Cerco l\'episodio successivo…'
     case 'ignoto': return 'Non riesco a sapere se c\'è un altro episodio: controlla la connessione.'
-    case 'ultimo': return 'Questo è l\'ultimo episodio.'
+    case 'ultimo': return Number.isInteger(a.episodio) ? 'Questo è l\'ultimo episodio.' : 'Questo è l\'ultimo speciale.'
     case 'non_uscito': return `${lui} non è ancora uscito${a.quando ? `: esce ${a.quando}` : ''}.`
     case 'pc': return `${lui} è solo sul PC di casa: per vederlo qui va spostato sul NAS.`
     case 'formato': return `${lui} è in un formato che il browser non apre.`
@@ -88,10 +92,10 @@ export function Lettore({ anime, aperto, collega, salvataggio, preferenze, conta
   const [attesa, setAttesa] = useState(false)
   // Dove lo schermo intero vero non c'è (iPhone) il video riempie comunque la finestra.
   const [intero, setIntero] = useState(false)
-  const quale = unico(anime) ? '' : !anime.stagioni ? `${aperto.fino > aperto.episodio ? 'Episodi' : 'Episodio'} ${tratto(aperto.episodio, aperto.fino)}`
+  const quale = aperto.speciale ? `Speciale: ${aperto.speciale.nome}` : unico(anime) ? '' : !anime.stagioni ? `${aperto.fino > aperto.episodio ? 'Episodi' : 'Episodio'} ${tratto(aperto.episodio, aperto.fino)}`
     : !Number.isInteger(aperto.episodio) ? 'Speciale' : aperto.fino > aperto.episodio ? `Episodi ${sigla(anime, aperto.episodio)}-${sigla(anime, aperto.fino)}` : `Episodio ${sigla(anime, aperto.episodio)}`
-  const titolo = quale ? `${anime.titolo}, ${quale.toLowerCase()}` : anime.titolo
-  const unEpisodio = aperto.fino > aperto.episodio ? 'il file di questi episodi' : `l'episodio ${sigla(anime, aperto.episodio)}`
+  const titolo = quale ? `${anime.titolo}, ${aperto.speciale ? `speciale ${aperto.speciale.nome}` : quale.toLowerCase()}` : anime.titolo
+  const unEpisodio = aperto.speciale ? 'lo speciale' : aperto.fino > aperto.episodio ? 'il file di questi episodi' : `l'episodio ${sigla(anime, aperto.episodio)}`
   // Si aggiornano a ogni istante: non servono al disegno.
   const s = useRef({ mandato: 0, secondi: -1, segnato: false, invio: Promise.resolve(false) as Promise<boolean>, insiste: false, conta: false, prima: 0, guardati: 0, riaperto: false, da: aperto.inizio, fermo: false, volume: 1, muto: false })
 
@@ -125,7 +129,7 @@ export function Lettore({ anime, aperto, collega, salvataggio, preferenze, conta
     x.mandato = Date.now()
     x.secondi = Math.floor(e.currentTime)
     if (oltre) x.segnato = true
-    const corpo = { episodio: aperto.episodio, secondi: Math.min(e.currentTime, e.duration), durata: e.duration }
+    const corpo = { ...(aperto.speciale ? { speciale: aperto.speciale.id } : { episodio: aperto.episodio }), secondi: Math.min(e.currentTime, e.duration), durata: e.duration }
     if (esce) {
       // La pagina può sparire subito: keepalive fa arrivare comunque l'ultima posizione.
       void fetch(`/api${salvataggio}`, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) }).then(async (r) => visto(r.ok && (await r.json() as { visto: boolean }).visto)).catch(() => {})
@@ -375,13 +379,13 @@ export function Lettore({ anime, aperto, collega, salvataggio, preferenze, conta
           {sorgente && sottotitoli && <Sottotitoli video={video} url={sorgente.url} indice={sottotitoli.indice} misura={misura} />}
           {intero && TELEFONO && <p className="quale comandi">{titolo}</p>}
           {sorgente && <Comandi key={`comandi ${sorgente.url}`} video={video} scelte={comandi} menu={menu} setMenu={setMenu} intero={intero} schermoIntero={schermoIntero} salta={salta} titolo={intero && !TELEFONO ? titolo : ''} dico={dico} finale={finito && avanti !== null}
-            avanti={avanti && { nome: avanti.perche ? `Episodio successivo. ${motivo(anime, avanti)}` : `Episodio successivo: ${sigla(anime, avanti.episodio)}`, spento: avanti.perche !== null || passando, vai: () => void vaiAvanti() }} />}
+            avanti={avanti && { nome: avanti.perche ? `Episodio successivo. ${motivo(anime, avanti)}` : `Episodio successivo: ${avanti.speciale ? `speciale ${avanti.speciale}` : sigla(anime, avanti.episodio)}`, spento: avanti.perche !== null || passando, vai: () => void vaiAvanti() }} />}
           {invito && avanti && (
             <div className="finale">
               {avanti.perche ? <p aria-hidden="true">{motivo(anime, avanti)}</p> : <>
                 {dice && <p aria-hidden="true">{dice}</p>}
                 {conto !== null && <p aria-hidden="true">Parte tra {conto} second{conto === 1 ? 'o' : 'i'}</p>}
-                <button className="primario" disabled={passando} onClick={() => void vaiAvanti()}><Icona nome="successivo" piena />Episodio {sigla(anime, avanti.episodio)}</button>
+                <button className="primario" disabled={passando} onClick={() => void vaiAvanti()}><Icona nome="successivo" piena />{nomeDopo(anime, avanti)}</button>
               </>}
               {conto !== null ? <button onClick={() => setConto(null)}>Resta qui</button> : TELEFONO && <button onClick={pausa}><Icona nome="ripeti" />Rivedi</button>}
             </div>
@@ -396,7 +400,7 @@ export function Lettore({ anime, aperto, collega, salvataggio, preferenze, conta
       {problema && <p role="alert" className="errore">{problema}</p>}
       <div className="azioni">
         {/* Senza video non c'è nemmeno la barra. */}
-        {impossibile && pronta && <button onClick={() => void vaiAvanti()}><Icona nome="successivo" piena />Episodio {sigla(anime, avanti!.episodio)}</button>}
+        {impossibile && pronta && <button onClick={() => void vaiAvanti()}><Icona nome="successivo" piena />{nomeDopo(anime, avanti!)}</button>}
         {inVlc}
       </div>
       {!impossibile && sorgente && <p className="tenue">{!TELEFONO && 'Tasti: spazio per la pausa, frecce per andare avanti o indietro di 10 secondi, F per lo schermo intero, C per i sottotitoli, M per l\'audio'}{!TELEFONO && (avanti ? ', N per l\'episodio successivo. ' : '. ')}{passaAVlc && <>VLC serve solo per le lingue che il browser non sa leggere e per i sottotitoli fatti di immagini{!TELEFONO && ': apri il file che si scarica, su un computer con VLC installato'}.</>}</p>}

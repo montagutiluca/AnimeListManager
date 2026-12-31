@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { STATI, chiama, data, infoAnime, nomeEpisodi, nomeLingua, sigla, tratto, unico, type Stato } from './api.ts'
+import { STATI, chiama, data, infoAnime, nomeEpisodi, nomeLingua, orologio, sigla, tratto, unico, type Stato } from './api.ts'
 import { Punto } from './Altri.tsx'
 import { Icona, Romaji } from './Icone.tsx'
 import { FUORI_NAS, Guarda, Punti, seTorna, type Azioni, type Mia, type Titolo, type VoceInsieme } from './Ospite.tsx'
@@ -7,7 +7,9 @@ import { Finestra, useAzione } from './Pannelli.tsx'
 import { APunto, Pezzo } from './Pezzo.tsx'
 
 interface Presente { numero: number; fino: number; web: boolean; avviso?: 'muto' | 'forse' | null; titolo: string | null }
-interface Dettagli extends Titolo { disponibile: boolean; sinossi: string | null; sinossiInglese: boolean; presenti: Presente[] }
+/** `dopo`: episodio dopo cui si guarda. `stagione`: null se la serie non ne ha, 0 se non ha un posto tra gli episodi. */
+interface Speciale { id: number; dopo: number; stagione: number | null; titolo: string | null; web: boolean; avviso?: 'muto' | 'forse' | null }
+interface Dettagli extends Titolo { disponibile: boolean; sinossi: string | null; sinossiInglese: boolean; presenti: Presente[]; speciali?: Speciale[] }
 
 export function SchedaOspite({ id, fonte, noto, mia, insieme, azioni, chiudi, ricarica, messaggio, noteSalvate }: {
   id: number; fonte: string
@@ -27,7 +29,10 @@ export function SchedaOspite({ id, fonte, noto, mia, insieme, azioni, chiudi, ri
   // Tolto dalla lista ma ancora da vedere insieme: il punto resta quello.
   const punto = mia ?? insieme?.mia
   const n = (punto?.episodio ?? 0) + 1
-  const titolo = punto?.stato === 'completato' ? null : d?.presenti.find((e) => e.numero === n)?.titolo
+  // Chi non ha ancora cominciato può avere un prologo da vedere prima del primo episodio.
+  const prologo = punto ? undefined : d?.speciali?.find((x) => x.stagione !== 0 && x.dopo === 0 && x.web)
+  const speciale = punto ? punto.prossimo?.speciale && punto.prossimo : prologo && { episodio: 0.5, fino: 0.5, web: true, avviso: prologo.avviso, speciale: { id: prologo.id, nome: prologo.titolo } }
+  const titolo = punto?.stato === 'completato' || speciale ? null : d?.presenti.find((e) => e.numero === n)?.titolo
   return (
     <Finestra titolo={t.titolo} chiudi={chiudi} laterale>
       <div className="intestazione">
@@ -46,7 +51,7 @@ export function SchedaOspite({ id, fonte, noto, mia, insieme, azioni, chiudi, ri
       {!d ? !errore && <p role="status">Carico gli episodi…</p> : <>
         {titolo && !unico(t) && <p>Episodio {sigla(t, n)}: {titolo}</p>}
         <div className="guarda-riga">
-          {insieme && !d.disponibile ? <p className="tenue">{FUORI_NAS}</p> : <Guarda t={d} mia={punto ?? null} disponibile={d.disponibile} prossimo={episodio(n)} primo={episodio(1)} azioni={azioni} />}
+          {insieme && !d.disponibile ? <p className="tenue">{FUORI_NAS}</p> : <Guarda t={d} mia={punto ?? null} disponibile={d.disponibile} prossimo={speciale || episodio(n)} primo={episodio(1)} azioni={azioni} />}
           {!mia && (d.disponibile || insieme) && <button onClick={() => azioni.aggiungi(t)}><Icona nome="piu" />Da guardare</button>}
         </div>
       </>}
@@ -67,7 +72,7 @@ export function SchedaOspite({ id, fonte, noto, mia, insieme, azioni, chiudi, ri
           <p className="tenue">{[mia.iniziata_il && `Iniziato il ${data(mia.iniziata_il)}`, mia.finita_il && `Finito il ${data(mia.finita_il)}`].filter(Boolean).join(' · ')}</p>
         </section>
       )}
-      {d?.disponibile && !unico(t) && d.presenti.length > 0 && <Episodi d={d} visti={punto?.episodio ?? 0} azioni={azioni} />}
+      {d?.disponibile && !unico(t) && d.presenti.length + (d.speciali?.length ?? 0) > 0 && <Episodi d={d} visti={punto?.episodio ?? 0} punti={punto?.speciali ?? []} azioni={azioni} />}
       {d?.sinossi && <Pezzo titolo="Trama" stato={d.sinossiInglese ? 'In inglese' : undefined} aperto><p className="sinossi" lang={d.sinossiInglese ? 'en' : undefined}>{d.sinossi}</p></Pezzo>}
       {mia && (
         <section>
@@ -98,21 +103,34 @@ function Contatore({ t, valore, occupato, cambia }: { t: Titolo; valore: number;
   )
 }
 
-/** Episodi sul NAS. Un file che ne contiene più d'uno è un pulsante solo. */
-function Episodi({ d, visti, azioni }: { d: Dettagli; visti: number; azioni: Azioni }) {
+/** Episodi sul NAS, con gli speciali al loro posto. Un file che ne contiene più d'uno è un pulsante solo. */
+function Episodi({ d, visti, punti, azioni }: { d: Dettagli; visti: number; punti: NonNullable<Mia['speciali']>; azioni: Azioni }) {
   const file = d.presenti.reduce<(Presente & { ultimo: number })[]>((r, e) => {
     const u = r.at(-1)
     if (u && e.numero <= u.fino && e.fino === u.fino) u.ultimo = e.numero
     else r.push({ ...e, ultimo: e.numero })
     return r
   }, [])
-  const gruppi = d.stagioni?.map((s) => ({ nome: `Stagione ${s.numero}`, file: file.filter((e) => e.numero >= s.primo && e.numero < s.primo + s.episodi) })).filter((g) => g.file.length) ?? [{ nome: 'Episodi', file }]
+  const tutti = d.speciali ?? []
+  const fuori = tutti.filter((x) => x.stagione === 0)
+  const gruppi = [
+    ...d.stagioni?.map((s) => ({ nome: `Stagione ${s.numero}`, file: file.filter((e) => e.numero >= s.primo && e.numero < s.primo + s.episodi), speciali: tutti.filter((x) => x.stagione === s.numero) })) ?? [{ nome: 'Episodi', file, speciali: tutti.filter((x) => x.stagione === null) }],
+    { nome: 'Speciali', file: [], speciali: fuori },
+  ].filter((g) => g.file.length + g.speciali.length)
   return (
-    <Pezzo titolo="Episodi" stato={d.presenti.length === 1 ? '1 sul NAS' : `${d.presenti.length} sul NAS`}>
+    <Pezzo titolo="Episodi" stato={`${d.presenti.length} sul NAS${tutti.length ? ` · ${tutti.length === 1 ? '1 speciale' : `${tutti.length} speciali`}` : ''}`}>
       {gruppi.map((g) => (
         <div key={g.nome} className="episodi-file" role="group" aria-label={g.nome}>
           {d.stagioni && <p>{g.nome}</p>}
-          {g.file.map((e) => {
+          {[...g.file.map((e) => ({ posto: e.numero, e, x: null, n: 0 })), ...g.speciali.map((x, i) => ({ posto: x.dopo + 0.5, e: null, x, n: i + 1 }))].sort((a, b) => a.posto - b.posto).map(({ e, x, n }) => {
+            if (x) {
+              const p = punti.find((y) => y.id === x.id)
+              const stato = p?.visto ? ', già visto' : p?.durata ? `, interrotto a ${orologio(p.secondi)}` : ''
+              return (
+                <button key={`s${x.id}`} className="speciale" data-visto={p?.visto ?? false} disabled={!x.web} title={`${x.titolo ?? 'Speciale'}${stato}`} onClick={() => azioni.guarda(d, x.dopo + 0.5, x.dopo + 0.5, { id: x.id, nome: x.titolo })}
+                  aria-label={`S${n}, guarda lo speciale${x.titolo ? ` ${x.titolo}` : ''}${stato}${x.web ? '' : ', non disponibile nel browser'}${x.avviso === 'muto' ? ', forse senza audio' : ''}`}>S{n}</button>
+              )
+            }
             const visto = e.ultimo <= visti
             // In un file con più episodi si parte dal primo non ancora visto.
             const da = !visto && visti >= e.numero ? visti + 1 : e.numero

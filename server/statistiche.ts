@@ -47,6 +47,8 @@ export function leggiStatistiche(db: DB, altri = false) {
     ${TITOLO} AS titolo, a.titolo_romaji AS romaji, a.copertina, a.anno, a.formato, a.durata, a.generi FROM visione v JOIN anime a ON a.id = v.anime_id WHERE (a.tipo <> 'anime') = ?`).all(altri ? 1 : 0) as unknown as Riga[]
   const sue = new Set(righe.map((v) => v.id))
   const diario = (db.prepare('SELECT visione_id, da, a, il FROM visto').all() as { visione_id: number; da: number; a: number; il: number }[]).filter((d) => sue.has(d.visione_id))
+  // Gli speciali valgono un episodio, ma non entrano nel conto di quelli della serie.
+  const speciali = (db.prepare('SELECT visione_id, visto_il AS il FROM speciale_visione WHERE visto_il IS NOT NULL').all() as { visione_id: number; il: number }[]).filter((d) => sue.has(d.visione_id))
   const amici = new Map<number, string[]>()
   for (const r of db.prepare('SELECT v.visione_id AS id, a.nome FROM visione_amico v JOIN amico a ON a.id = v.amico_id').all() as { id: number; nome: string }[]) {
     amici.set(r.id, [...(amici.get(r.id) ?? []), r.nome])
@@ -69,6 +71,10 @@ export function leggiStatistiche(db: DB, altri = false) {
       }
       for (const v of finite) episodi.set(v.id, (episodi.get(v.id) ?? 0) + Math.max(0, v.episodio - (datati.get(v.id) ?? 0)))
     }
+    for (const d of speciali) if (anno === null || annoDi(d.il) === anno) {
+      episodi.set(d.visione_id, (episodi.get(d.visione_id) ?? 0) + 1)
+      if (anno !== null) mesi[new Date(d.il).getMonth()]++
+    }
     let totale = 0, minuti = 0, senzaDurata = 0
     for (const [id, n] of episodi) {
       const { durata } = perId.get(id)!
@@ -90,7 +96,7 @@ export function leggiStatistiche(db: DB, altri = false) {
       migliori: { voto: migliore, totale: migliori.length, anime: migliori.slice(0, 12).map((v) => ({ visione: v.id, titolo: v.titolo, copertina: v.copertina })) },
     }
   }
-  const anni = [...new Set([...finita.values(), ...diario.map((d) => annoDi(d.il))])].filter((x) => x !== null).sort((a, b) => b - a)
+  const anni = [...new Set([...finita.values(), ...diario.map((d) => annoDi(d.il)), ...speciali.map((d) => annoDi(d.il))])].filter((x) => x !== null).sort((a, b) => b - a)
   return {
     periodi: [periodo(null), ...anni.map(periodo)],
     senzaAnno: righe.filter((v) => v.stato === 'completato' && finita.get(v.id) === null)

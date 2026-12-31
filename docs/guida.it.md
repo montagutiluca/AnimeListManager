@@ -157,7 +157,7 @@ Il browser legge MP4 e MKV con video H.264, HEVC o AV1 e audio AAC, se il dispos
 
 **Rinomina i file**, nella scheda, aggiunge numero e titolo italiano dell'episodio. Vedi l'anteprima, puoi correggere ogni nome, e puoi annullare l'ultima rinomina. Se hai collegato un singolo file a un episodio diverso da quello scritto nel nome, propone anche il numero corretto. Un file esistente non viene mai sostituito.
 
-Un riepilogo o uno speciale senza numero proprio prende una **R** dopo il numero dell'episodio che lo precede: `Serie - 1x13R - Il riassunto`. Si guarda dalla scheda, al suo posto tra gli episodi, ma non conta nell'avanzamento.
+Un riepilogo o uno speciale senza numero proprio prende una **R** dopo il numero dell'episodio che lo precede: `Serie - 1x13R - Il riassunto`. Si guarda dalla scheda, al suo posto tra gli episodi, e si segna visto come loro; il numero di episodi della serie non cambia.
 
 ![Anteprima della rinomina](screenshots/rinomina.webp)
 
@@ -323,14 +323,14 @@ I titoli aggiunti partono da **Da guardare**. Per segnare quelli già visti: **S
 
 ![Rinomina di una serie, divisa in stagioni](screenshots/altri-rinomina.webp)
 
-**Speciali tra due episodi.** Un film TV o uno speciale può stare al suo posto nella cronologia di una serie, senza contare come episodio.
+**Speciali tra due episodi.** Un film TV o uno speciale può stare al suo posto nella cronologia di una serie. Si segna visto, si riprende e porta al successivo come un episodio, ma non cambia il numero di episodi della serie.
 
 1. Rinomina il file a mano, per esempio da Esplora file: dopo il numero dell'episodio **che lo segue** scrivi `(S1)`. `Serie - 4x15 (S1) - Titolo` si guarda prima del 4x15.
 2. Se nello stesso punto ce ne sono altri, usa `(S2)`, `(S3)` nell'ordine in cui vanno visti.
 3. Metti il file nella cartella di quella stagione.
 4. In **Altri video** apri **Abbina i file** e premi **Rileggi le cartelle**.
 
-Nella scheda lo trovi tra gli episodi, con il suo play. Un prologo si può chiamare anche `1x00`: compare all'inizio della stagione. Gli ospiti non vedono gli speciali.
+Nella scheda lo trovi tra gli episodi, con il suo play. Un prologo si può chiamare anche `1x00`: compare all'inizio della stagione. Gli speciali senza un posto preciso stanno in fondo, nel gruppo **Speciali**, e si guardano uno dopo l'altro come un'ultima stagione: la serie risulta completata dopo l'ultimo. Gli ospiti vedono gli speciali nello stesso punto, come caselle `S1`, `S2`…
 
 **Correggere a mano.** In fondo alla scheda, **Modifica i dati** cambia titolo, tipo, anno, copertina, trama ed episodi per stagione. Per qualcosa che non è tra i file usa **Aggiungi film o serie**.
 

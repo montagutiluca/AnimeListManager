@@ -1,7 +1,7 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
-import { truncateSync } from 'node:fs'
+import { mkdirSync, truncateSync, writeFileSync } from 'node:fs'
 import { request, type IncomingMessage } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
@@ -174,4 +174,53 @@ test('aprire su un altro dispositivo interrompe subito il video in corso', async
   risposta.resume()
   await Promise.race([chiuso, new Promise((_, no) => setTimeout(no, 3000, new Error('il video è ancora aperto')).unref())])
   assert.equal(risposta.complete, false)
+})
+
+test('speciali: al loro posto nella scheda, si aprono solo da chi può', async (t) => {
+  const { giulia, admin, db, titolo, cartella } = prepara(t)
+  titolo(20, 'Rotta', { tipo: 'telefilm', episodi: 5, file: ['a mp4 1', 'a mp4 2', 'a mp4 3', 'a mp4 4', 'a mp4 5'] })
+  db.exec('INSERT INTO stagione_video (anime_id, numero, episodi) VALUES (20, 1, 2), (20, 2, 3)')
+  // stagione, episodio dopo cui si guarda (già contato dall'inizio della serie), nome
+  const aggiungi = (anime: number, stagione: number, dopo: number, nome: string, luogo = 'archivio') => {
+    const percorso = `riservato/${nome}`
+    mkdirSync(join(cartella, 'riservato'), { recursive: true })
+    writeFileSync(join(cartella, percorso), '0123456789')
+    const { id } = db.prepare("INSERT INTO file (luogo, percorso, gruppo, nome, cartella, stagione, extra, episodio, fino, visto_il, riepilogo) VALUES (?,?,'s','x','',?,0,?,?,0,1) RETURNING id").get(luogo, percorso, stagione, dopo, dopo) as { id: number }
+    db.prepare('INSERT INTO file_singolo (luogo, percorso, anime_id, episodio) VALUES (?,?,?,?)').run(luogo, percorso, anime, dopo)
+    return id
+  }
+  const ponte = aggiungi(20, 2, 3, 'Rotta - 2x02 (S2) - Il ponte [SUB ITA].mp4')
+  const faro = aggiungi(20, 2, 3, 'Rotta - 2x02 (S1) - Il faro.mp4')
+  const prologo = aggiungi(20, 1, 0, 'Rotta - 1x00 - Prologo.mp4')
+  const vecchio = aggiungi(20, 2, 4, 'Rotta - 2x03 (S1) - Nastro.avi')
+  const fuori = aggiungi(20, 0, 1, '00x001 - Dietro le quinte.mp4')
+  const delPc = aggiungi(20, 2, 4, 'Rotta - 2x03 (S2) - Solo in casa.mp4', 'locale')
+  const riassunto = aggiungi(1, 1, 1, 'Alfa segreto - 1x01R - Il riassunto.mp4')
+
+  const s = (await giulia('GET', '/ospite/titoli/20'))
+  assert.deepEqual(s.dati.speciali, [
+    { id: prologo, dopo: 0, stagione: 1, titolo: 'Prologo', web: true, avviso: null },
+    { id: faro, dopo: 3, stagione: 2, titolo: 'Il faro', web: true, avviso: null },
+    { id: ponte, dopo: 3, stagione: 2, titolo: 'Il ponte', web: true, avviso: null },
+    { id: vecchio, dopo: 4, stagione: 2, titolo: 'Nastro', web: false, avviso: null },
+    { id: fuori, dopo: 1, stagione: 0, titolo: 'Dietro le quinte', web: true, avviso: null },
+  ])
+  assert.equal(/riservato|\.mp4|SUB ITA/.test(s.testo), false, 'il nome del file non esce')
+  assert.equal(s.dati.presenti.length, 5)
+  assert.deepEqual((await admin('GET', '/come-ospite/titoli/20')).dati.speciali, s.dati.speciali)
+  assert.deepEqual((await giulia('GET', '/ospite/titoli/1')).dati.speciali, [{ id: riassunto, dopo: 1, stagione: null, titolo: 'Il riassunto', web: true, avviso: null }])
+
+  const speciale = (titolo: number, id: number) => giulia('POST', `/ospite/titoli/${titolo}/apri`, { speciale: id })
+  const r = await speciale(20, faro)
+  assert.deepEqual([r.codice, r.dati.episodio, r.dati.inizio, r.dati.conta], [200, 3.5, 0, true])
+  assert.equal(/riservato|faro/i.test(r.testo), false)
+  const normale = (db.prepare("SELECT file_id AS id FROM collegamento WHERE anime_id = 20 LIMIT 1").get() as { id: number }).id
+  // Di un altro titolo, un episodio normale, un file del PC, uno inesistente: nessuno passa da qui.
+  assert.deepEqual([(await speciale(1, faro)).codice, (await speciale(20, normale)).codice, (await speciale(20, delPc)).codice, (await speciale(20, 99999)).codice, (await speciale(20, vecchio)).codice], [404, 404, 404, 404, 409])
+  assert.equal((await giulia('POST', '/ospite/titoli/20/apri', {})).codice, 400)
+  assert.equal((await giulia('POST', '/ospite/titoli/20/apri', { episodio: 1, speciale: faro })).codice, 400)
+  // Aprirlo, da solo, non aggiunge il titolo alla lista e non segna nulla.
+  assert.equal((db.prepare('SELECT count(*) AS n FROM ospite_visione WHERE anime_id = 20').get() as { n: number }).n, 0)
+  db.exec('INSERT INTO catalogo_nascosto VALUES (20)')
+  assert.equal((await speciale(20, faro)).codice, 404)
 })

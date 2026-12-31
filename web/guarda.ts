@@ -1,4 +1,4 @@
-import { nomeEpisodi, type DaGuardare, type Dati, type DatiScheda, type Luogo } from './api.ts'
+import { dopo, nomeEpisodi, type DaGuardare, type Dati, type DatiScheda, type Luogo, type Visione } from './api.ts'
 
 /*
  * I video si aprono nel browser; VLC è la riserva, per ciò che il browser non può aprire.
@@ -18,9 +18,30 @@ export function fileEpisodio(scheda: DatiScheda, episodio: number): DaGuardare |
 /** Un file preciso: una versione, un riepilogo, uno speciale. */
 export const unFile = (f: { id: number; luogo: Luogo; nome: string }): DaGuardare => ({ id: f.id, luogo: f.luogo, nas: f.luogo === 'archivio' ? f.id : null, web: !SOLO_VLC.test(f.nome) })
 
+type Riepilogo = NonNullable<DatiScheda['riepiloghi']>[number]
+/** "Serie - 4x15 (S1) - Il ponte.mp4" -> "Il ponte" */
+export const nomeSpeciale = (r: Riepilogo) => r.titolo ?? r.nome.replace(/\.\w+$/, '')
+export const fileSpeciale = (r: Riepilogo): DaGuardare => ({
+  ...(r.nas === undefined ? unFile(r) : { id: r.id, luogo: r.luogo, nas: r.nas, web: r.web }),
+  ...(r.chiave !== undefined && { speciale: { id: r.id, chiave: r.chiave, nome: nomeSpeciale(r), dopo: r.episodio } }),
+})
+/** Aperto da qui conta: è il prossimo episodio, oppure uno speciale non ancora visto. */
+export function siSegna(v: Visione, f: DaGuardare, episodio: number): boolean {
+  return f.speciale ? !v.speciali?.[f.speciale.chiave]?.visto : v.stato !== 'completato' && episodio === v.episodio + 1
+}
+/** Secondi da cui riprendere, qualcuno prima di dove ci si era fermati. */
+export function daDove(v: Visione, f: DaGuardare, episodio: number): number {
+  if (!siSegna(v, f, episodio)) return 0
+  const r = f.speciale ? v.speciali?.[f.speciale.chiave] : v.saltato ? v.saltato.ripresa : v.ripresa
+  return r ? Math.max(0, r.secondi - 5) : 0
+}
+/** Gli speciali, per proporre quello dopo nel lettore. */
+export const perLettore = (r: Riepilogo) => ({ id: r.id, dopo: r.episodio, stagione: r.stagione ?? null, web: r.nas != null && r.web !== false, nas: r.nas ?? null, chiave: r.chiave ?? '', nome: nomeSpeciale(r) })
+export const numeroSpeciale = (r: { dopo: number }) => dopo(r.dopo)
+
 /** Perché nel browser non si apre; null se si apre. */
 export function percheNo(anime: Dati, f: DaGuardare, episodio: number): string | null {
-  const nome = nomeEpisodi(anime, episodio)
+  const nome = f.speciale ? `lo speciale ${f.speciale.nome}` : nomeEpisodi(anime, episodio)
   const lui = nome[0].toUpperCase() + nome.slice(1)
   if (f.nas === null) return `${lui} è solo sul PC di casa: nel browser non si apre.`
   return f.web === false ? `${lui} è in un formato che il browser non legge.` : null

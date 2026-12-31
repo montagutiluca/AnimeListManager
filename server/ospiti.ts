@@ -6,7 +6,7 @@ import { nonVisto } from './insieme.ts'
 import { STATI, type Posizione } from './lista.ts'
 import { leggiPreferenze } from './preferenze.ts'
 import type { Tracce } from './video.ts'
-import { aggiungi, daAprire, leggiInsieme, leggiListaOspite, modifica, registra, ripristinaVoce, togli, voceDi, type ModificaOspite } from './listaOspiti.ts'
+import { aggiungi, daAprire, registraSpeciale, segnaSpecialeOspite, specialeDaAprire, leggiInsieme, leggiListaOspite, modifica, registra, ripristinaVoce, togli, voceDi, type ModificaOspite } from './listaOspiti.ts'
 
 /*
  * Tutto ciò che un ospite può chiedere sta qui, sotto /api/ospite/.
@@ -63,27 +63,34 @@ export function rotteOspiti(app: FastifyInstance, db: DB, video: { collega(file:
     return { ok: true }
   })
 
+  app.post<Id & { Body: { speciale: number; visto: boolean } }>('/api/ospite/lista/:id/speciale', {
+    bodyLimit, schema: { params, body: { type: 'object', required: ['speciale', 'visto'], additionalProperties: false, properties: { speciale: { type: 'integer', minimum: 1 }, visto: { type: 'boolean' } } } },
+  }, async (req) => {
+    segnaSpecialeOspite(db, ospiteDi(req), req.params.id, req.body.speciale, req.body.visto)
+    return { ok: true }
+  })
+
   // ---------- Lettore ----------
-  app.post<Id & { Body: { episodio: number } }>('/api/ospite/titoli/:id/apri', {
-    bodyLimit, schema: { params, body: { type: 'object', required: ['episodio'], properties: { episodio: { type: 'integer', minimum: 1 } } } },
+  app.post<Id & { Body: { episodio: number; speciale?: undefined } | { episodio?: undefined; speciale: number } }>('/api/ospite/titoli/:id/apri', {
+    bodyLimit, schema: { params, body: { type: 'object', minProperties: 1, maxProperties: 1, additionalProperties: false, properties: { episodio: { type: 'integer', minimum: 1 }, speciale: { type: 'integer', minimum: 1 } } } },
   }, async (req) => {
     const ospite = ospiteDi(req)
-    const { file, ...e } = daAprire(db, ospite, req.params.id, req.body.episodio)
+    const { file, ...e } = req.body.speciale === undefined ? daAprire(db, ospite, req.params.id, req.body.episodio) : specialeDaAprire(db, ospite, req.params.id, req.body.speciale)
     // Il nome vero del file non esce: basta l'indirizzo.
     const { url, tracce } = await video.collega(file, ospite)
     const preferenze = leggiPreferenze(db, ospite, req.params.id)
     return { url, ...e, ...(tracce && { tracce }), ...(preferenze && { preferenze }) }
   })
-  app.post<Id & { Body: { episodio: number; secondi: number; durata: number } }>('/api/ospite/titoli/:id/video', {
+  app.post<Id & { Body: { episodio?: number; speciale?: number; secondi: number; durata: number } }>('/api/ospite/titoli/:id/video', {
     bodyLimit,
     schema: {
       params,
       body: {
-        type: 'object', required: ['episodio', 'secondi', 'durata'],
-        properties: { episodio: { type: 'integer', minimum: 1 }, secondi: { type: 'number', minimum: 0, maximum: 1e6 }, durata: { type: 'number', minimum: 1, maximum: 1e6 } },
+        type: 'object', required: ['secondi', 'durata'], oneOf: [{ required: ['episodio'] }, { required: ['speciale'] }],
+        properties: { episodio: { type: 'integer', minimum: 1 }, speciale: { type: 'integer', minimum: 1 }, secondi: { type: 'number', minimum: 0, maximum: 1e6 }, durata: { type: 'number', minimum: 1, maximum: 1e6 } },
       },
     },
-  }, async (req) => registra(db, ospiteDi(req), req.params.id, req.body))
+  }, async (req) => (req.body.speciale ? registraSpeciale(db, ospiteDi(req), req.params.id, req.body.speciale, req.body) : registra(db, ospiteDi(req), req.params.id, { ...req.body, episodio: req.body.episodio! })))
   app.post<{ Body: { url: string } }>('/api/ospite/video/chiuso', {
     bodyLimit, schema: { body: { type: 'object', required: ['url'], properties: { url: { type: 'string', maxLength: 200 } } } },
   }, async (req) => {

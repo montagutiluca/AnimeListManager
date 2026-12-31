@@ -77,7 +77,7 @@ test('un ospite riceve un rifiuto da ogni rotta dell\'amministratore', async (t)
   const aperte = new Set(['GET /api/accesso', 'HEAD /api/accesso', 'POST /api/accesso', 'POST /api/accesso/esci', 'GET /api/ospite/io', 'HEAD /api/ospite/io', 'PUT /api/ospite/password',
     'GET /api/ospite/catalogo', 'HEAD /api/ospite/catalogo', 'GET /api/ospite/titoli/:id', 'HEAD /api/ospite/titoli/:id',
     'GET /api/ospite/lista', 'HEAD /api/ospite/lista', 'POST /api/ospite/lista', 'PATCH /api/ospite/lista/:id', 'DELETE /api/ospite/lista/:id', 'PUT /api/ospite/lista/:id/posizione',
-    'GET /api/ospite/insieme', 'HEAD /api/ospite/insieme', 'POST /api/ospite/lista/:id/non-visto',
+    'GET /api/ospite/insieme', 'HEAD /api/ospite/insieme', 'POST /api/ospite/lista/:id/non-visto', 'POST /api/ospite/lista/:id/speciale',
     'POST /api/ospite/titoli/:id/apri', 'POST /api/ospite/titoli/:id/video', 'PUT /api/ospite/titoli/:id/preferenze', 'POST /api/ospite/video/chiuso',
     // Per chi non è ancora entrato: valgono un invito o una password.
     'POST /api/accesso/ospite', 'POST /api/accesso/invito', 'POST /api/accesso/invito/usa',

@@ -50,7 +50,9 @@ export type Dati = Pick<Anime, 'titolo' | 'tipo' | 'formato' | 'episodi' | 'stag
 
 export type Luogo = 'locale' | 'archivio'
 /** Un file da guardare. `nas`: la copia che si apre nel browser; `web`: falso se il browser non legge il formato. */
-export interface DaGuardare { id: number; luogo: Luogo; nas: number | null; web?: boolean }
+export interface DaGuardare { id: number; luogo: Luogo; nas: number | null; web?: boolean; speciale?: Speciale }
+/** Speciale o riepilogo: non ha un numero, si guarda dopo l'episodio `dopo`. */
+export interface Speciale { id: number; chiave: string; nome: string; dopo: number }
 export const nomeLuogo: Record<Luogo, string> = { locale: 'Locale', archivio: 'NAS' }
 
 /** `sigla`: sulle copertine e nella lista. Il giapponese sottotitolato è il caso normale e da solo non si scrive. */
@@ -92,12 +94,16 @@ export interface Visione {
   prossimo: DaGuardare & { fino?: number } | null
   /** Punto in cui si è interrotto il prossimo episodio, in secondi. */
   ripresa: { secondi: number; durata: number } | null
+  /** Speciali iniziati o visti, per `chiave`. Assente finché il server sul NAS non viene riavviato. */
+  speciali?: Record<string, { visto: boolean; secondi: number; durata: number }>
+  /** Quando il prossimo da vedere è uno speciale: l'episodio che viene dopo, e il suo punto. */
+  saltato?: { prossimo: Visione['prossimo']; ripresa: Visione['ripresa'] }
   /** Ultimo episodio uscito da meno di 7 giorni e non ancora visto. */
   nuovo: { episodio: number; dub: boolean; uscito_il: number; siti: { nome: string; url: string }[] } | null
 }
 
 /** Episodio segnato visto da solo, alla fine del video in VLC. */
-export interface Automatico { il: number; visione: number; episodio: number; prima: Pick<Visione, 'stato' | 'episodio' | 'iniziata_il' | 'finita_il' | 'vista_il'> }
+export interface Automatico { il: number; visione: number; episodio: number; speciale?: { id: number; nome: string }; prima: Pick<Visione, 'stato' | 'episodio' | 'iniziata_il' | 'finita_il' | 'vista_il'> }
 /** Passaggio di un episodio dal PC al NAS. */
 export interface Spostamento {
   id: number; episodio: number; fase: 'attesa' | 'cestino' | 'fatto' | 'riporta' | 'elimina'; fermo: boolean; inCorso: boolean; dal: number
@@ -113,7 +119,7 @@ export interface VoceSerie {
   stato_uscita: string | null; episodi: number | null; anno: number | null; copertina: string | null
 }
 export interface Episodio { numero: number; titolo: string | null; trama: string | null; inglese: number; data: string | null }
-/** Un riepilogo sta tra due episodi: 13,5 è "13R". Così non può mai valere come prossimo episodio. */
+/** Un riepilogo o uno speciale sta tra due episodi: 13,5 è "13R". */
 export const dopo = (episodio: number) => episodio + 0.5
 export const numeroEpisodio = (n: number) => (Number.isInteger(n) ? String(n) : `${Math.floor(n)}R`)
 /** "65-66" per un file che contiene più episodi. */
@@ -132,8 +138,8 @@ export interface DatiScheda {
   file: { id: number; luogo: Luogo; episodio: number; da?: number; fino?: number; nome: string }[]
   /** Il file migliore per il browser, episodio per episodio. Assente finché il server sul NAS non viene riavviato. */
   sulNas?: { numero: number; fino: number; web: boolean; file: number }[]
-  /** Riepiloghi e speciali senza numero proprio ("13R"): si vedono dopo l'episodio indicato e non contano. Assente finché il server sul NAS non viene riavviato. */
-  riepiloghi?: { id: number; luogo: Luogo; episodio: number; stagione?: number; nome: string }[]
+  /** Riepiloghi e speciali senza numero proprio ("13R"): si vedono dopo l'episodio indicato. `stagione` 0: senza un posto, vanno in fondo. Assente finché il server sul NAS non viene riavviato. */
+  riepiloghi?: { id: number; luogo: Luogo; nas?: number | null; web?: boolean; episodio: number; stagione?: number | null; chiave?: string; nome: string; titolo?: string | null }[]
   /** Altri file dello stesso episodio. */
   versioni?: { id: number; luogo: Luogo; episodio: number; nome: string; dove: string }[]
   /** Immagini di dischi, che l'app non apre. */
@@ -213,6 +219,10 @@ export function nomeEpisodi(a: Dati, da: number, fino = da): string {
   if (!Number.isInteger(da)) return 'lo speciale'
   return fino > da ? `gli episodi ${sigla(a, da)}-${sigla(a, fino)}` : `l'episodio ${sigla(a, da)}`
 }
+/** Il prossimo da vedere: uno speciale, se ne viene uno prima dell'episodio. */
+export const numeroProssimo = (v: Pick<Visione, 'episodio' | 'prossimo'>) => (v.prossimo?.speciale ? dopo(v.prossimo.speciale.dopo) : v.episodio + 1)
+export const nomeProssimo = (v: Pick<Visione, 'episodio' | 'prossimo' | 'anime'>) =>
+  (v.prossimo?.speciale ? `lo speciale ${v.prossimo.speciale.nome}` : nomeEpisodi(v.anime, v.episodio + 1, v.prossimo?.fino))
 export function infoAnime(a: Dati): string {
   if (!altro(a)) return infoBreve(a.formato, a.anno, a.episodi)
   const s = a.stagioni?.length ?? 0

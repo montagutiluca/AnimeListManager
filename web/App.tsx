@@ -1,5 +1,5 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import { LINGUE, STATI, chiama, TIPI, altro, infoAnime, nomeEpisodi, nomeLingua, normalizza, nomeLuogo, nomeStato, nomeTipo, orologio, sigla, sigleLingue, unico, tempo, type Amico, type Automatico, type DaGuardare, type DatiScheda, type Spostato, type Stato, type Tipo, type Visione } from './api.ts'
+import { LINGUE, STATI, chiama, TIPI, altro, infoAnime, nomeEpisodi, nomeLingua, normalizza, nomeLuogo, nomeStato, nomeTipo, orologio, sigla, sigleLingue, unico, tempo, type Amico, type Automatico, type DaGuardare, type DatiScheda, type Spostato, type Stato, type Tipo, type Visione, nomeProssimo, numeroProssimo, type Speciale } from './api.ts'
 import { Aggiungi, Finestra, Scheda, type Apre } from './Pannelli.tsx'
 import { Amici } from './Amici.tsx'
 import { AbbinaAltri, AggiungiAltro, Selezione } from './Altri.tsx'
@@ -15,7 +15,7 @@ import { successivo } from './dopo.ts'
 import { Tema } from './Tema.tsx'
 import { ChiediSchermo } from './ChiediSchermo.tsx'
 import { Barra, Etichette, Scelta } from './Ricerca.tsx'
-import { percheNo, puoInVlc } from './guarda.ts'
+import { percheNo, puoInVlc, daDove, perLettore, siSegna } from './guarda.ts'
 import { perVlc, scaricaLista } from './vlc.ts'
 import { TELEFONO, leggiSchermo, scegliSchermo, useSchermo } from './schermo.ts'
 import { Icona, Romaji } from './Icone.tsx'
@@ -37,7 +37,7 @@ type Avviso = { testo: string; errore?: boolean; azione?: Azione; altra?: Azione
 const APERTO = 'apertoSulWeb'
 const DOPO = 5 * 60_000
 const ENTRO = 24 * 3_600_000
-const leggiAperto = () => { try { return JSON.parse(localStorage.getItem(APERTO) ?? 'null') as { visione: number; episodio: number; il: number } | null } catch { return null } }
+const leggiAperto = () => { try { return JSON.parse(localStorage.getItem(APERTO) ?? 'null') as { visione: number; episodio: number; speciale?: { id: number; chiave: string; nome: string }; il: number } | null } catch { return null } }
 
 /** Dopo un aggiornamento dell'app ricarica la pagina, ma non mentre si sta scrivendo in una finestra. */
 function aggiornaPagina(nuova: string | null) {
@@ -92,7 +92,7 @@ export function App() {
   const [guasto, setGuasto] = useState('')
   /** Sul telefono i comandi che non stanno nella testata. */
   const [menu, setMenu] = useState(false)
-  const [lettore, setLettore] = useState<Aperto | null>(null)
+  const [lettore, setLettore] = useState<(Aperto & { speciale?: Speciale }) | null>(null)
   const [domanda, setDomanda] = useState<{ pc: string | null; v: Visione; file: DaGuardare; episodio: number } | null>(null)
   const [automatico, setAutomatico] = useState<Automatico | null>(null)
   const [anilist, setAnilist] = useState<string | null>(null)
@@ -221,18 +221,25 @@ export function App() {
   const prova = async (fn: () => Promise<void>) => {
     try { await fn() } catch (e) { setAvviso({ testo: (e as Error).message, errore: true }) }
   }
-  const avanza = (v: Visione) => prova(async () => {
-    await chiama('POST', `/visioni/${v.id}/avanza`, { delta: 1 })
-    const ultimo = v.anime.episodi !== null && v.episodio + 1 >= v.anime.episodi
+  /** `soloEpisodio`: proprio l'episodio, anche se prima viene uno speciale. */
+  const avanza = (v: Visione, soloEpisodio = false) => prova(async () => {
+    const { stato, speciale } = await chiama<{ stato?: Stato; speciale?: number | null }>('POST', `/visioni/${v.id}/avanza`, { delta: 1, ...(soloEpisodio && { episodio: true }) })
+    const ultimo = stato ? stato === 'completato' : v.anime.episodi !== null && v.episodio + 1 >= v.anime.episodi
     setAvviso({
-      testo: ultimo ? `${v.anime.titolo}: completato` : `${v.anime.titolo}: visto ${nomeEpisodi(v.anime, v.episodio + 1)}`,
-      azione: { nome: 'Annulla', fn: () => rimetti(v, v) },
+      testo: ultimo ? `${v.anime.titolo}: completato` : `${v.anime.titolo}: visto ${speciale ? nomeProssimo(v) : nomeEpisodi(v.anime, v.episodio + 1)}`,
+      azione: { nome: 'Annulla', fn: () => rimetti(v, v, speciale) },
     })
     await carica()
   })
-  const rimetti = (v: Visione, { stato, episodio, iniziata_il, finita_il, vista_il }: Automatico['prima']) => prova(async () => {
+  const rimetti = (v: Visione, { stato, episodio, iniziata_il, finita_il, vista_il }: Automatico['prima'], speciale?: number | null) => prova(async () => {
+    if (speciale) await chiama('POST', `/visioni/${v.id}/speciale`, { speciale, visto: false })
     await chiama('PUT', `/visioni/${v.id}/posizione`, { stato, episodio, iniziata_il, finita_il, vista_il })
     setAvviso({ testo: `${v.anime.titolo}: avanzamento annullato` })
+    await carica()
+  })
+  const segnaSpeciale = (v: Visione, s: { id: number; nome: string }) => prova(async () => {
+    await chiama('POST', `/visioni/${v.id}/speciale`, { speciale: s.id, visto: true })
+    setAvviso({ testo: `${v.anime.titolo}: visto lo speciale ${s.nome}`, azione: { nome: 'Annulla', fn: () => rimetti(v, v, s.id) } })
     await carica()
   })
   /** Stato di molti titoli insieme, con Annulla. */
@@ -248,8 +255,8 @@ export function App() {
     })
   })
   const tocca = (id: number) => setScelte((s) => { const x = new Set(s); if (!x.delete(id)) x.add(id); return x })
-  const sulWeb = (v: Visione, episodio: number) => {
-    if (v.stato !== 'completato' && episodio === v.episodio + 1) localStorage.setItem(APERTO, JSON.stringify({ visione: v.id, episodio, il: Date.now() }))
+  const sulWeb = (v: Visione, episodio: number, speciale?: Speciale) => {
+    if (speciale ? !v.speciali?.[speciale.chiave]?.visto : v.stato !== 'completato' && episodio === v.episodio + 1) localStorage.setItem(APERTO, JSON.stringify({ visione: v.id, episodio, speciale, il: Date.now() }))
   }
   // A ogni rilettura: prima ciò che è stato segnato da solo, poi la domanda sull'episodio aperto da un sito.
   useEffect(() => {
@@ -260,8 +267,8 @@ export function App() {
       // Se nel frattempo l'avanzamento è cambiato, annullare rimetterebbe una posizione vecchia.
       if (v?.episodio === automatico.episodio) {
         setAvviso({
-          testo: `${v.anime.titolo}: ${v.stato === 'completato' ? 'completato' : `visto ${nomeEpisodi(v.anime, v.episodio)}`}`, resta: true,
-          azione: { nome: 'Annulla', fn: () => rimetti(v, automatico.prima) }, altra: { nome: 'Chiudi', fn: () => setAvviso(null) },
+          testo: `${v.anime.titolo}: ${automatico.speciale ? `visto lo speciale ${automatico.speciale.nome}` : v.stato === 'completato' ? 'completato' : `visto ${nomeEpisodi(v.anime, v.episodio)}`}`, resta: true,
+          azione: { nome: 'Annulla', fn: () => rimetti(v, automatico.prima, automatico.speciale?.id) }, altra: { nome: 'Chiudi', fn: () => setAvviso(null) },
         })
         return
       }
@@ -282,21 +289,21 @@ export function App() {
     const a = leggiAperto()
     if (!a) return
     const v = tutte.find((x) => x.id === a.visione)
-    if (!v || v.stato === 'completato' || a.episodio !== v.episodio + 1 || Date.now() - a.il > ENTRO) return localStorage.removeItem(APERTO)
+    if (!v || (a.speciale ? v.speciali?.[a.speciale.chiave]?.visto : v.stato === 'completato' || a.episodio !== v.episodio + 1) || Date.now() - a.il > ENTRO) return localStorage.removeItem(APERTO)
     if (Date.now() - a.il < DOPO) return
     setAvviso({
-      testo: unico(v.anime) ? `Hai visto ${v.anime.titolo}?` : `Hai visto ${nomeEpisodi(v.anime, a.episodio)} di ${v.anime.titolo}?`, resta: true,
-      azione: { nome: 'Sì', fn: () => { localStorage.removeItem(APERTO); void avanza(v) } },
+      testo: unico(v.anime) ? `Hai visto ${v.anime.titolo}?` : `Hai visto ${a.speciale ? `lo speciale ${a.speciale.nome}` : nomeEpisodi(v.anime, a.episodio)} di ${v.anime.titolo}?`, resta: true,
+      azione: { nome: 'Sì', fn: () => { localStorage.removeItem(APERTO); void (a.speciale ? segnaSpeciale(v, a.speciale) : avanza(v, true)) } },
       altra: { nome: 'No', fn: () => { localStorage.removeItem(APERTO); setAvviso(null) } },
     })
   }, [tutte, automatico, spostato])
-  const apriLettore = (v: Visione, file: number, episodio: number, ultimo = episodio) => {
-    const prossimo = episodio === v.episodio + 1 && v.stato !== 'completato'
-    const fino = prossimo ? v.prossimo?.fino ?? ultimo : ultimo
+  const apriLettore = (v: Visione, file: DaGuardare, episodio: number, ultimo = episodio) => {
+    const suo = v.saltato ? v.saltato.prossimo : v.prossimo
+    const fino = !file.speciale && siSegna(v, file, episodio) ? suo?.fino ?? ultimo : ultimo
     if (!history.state?.lettore) history.pushState({ ...history.state, lettore: true }, '', location.search || '?')
     setAvviso(null)
     // Si riprende qualche secondo prima, come in VLC.
-    setLettore({ visione: v.id, file, episodio, fino, inizio: prossimo && v.ripresa ? Math.max(0, v.ripresa.secondi - 5) : 0 })
+    setLettore({ visione: v.id, file: file.nas!, episodio, fino, inizio: daDove(v, file, episodio), speciale: file.speciale })
   }
   const chiudiLettore = useCallback(() => {
     if (history.state?.lettore) history.back()
@@ -306,18 +313,18 @@ export function App() {
   /** Nel browser, sempre. Se non basta lo si dice, e VLC resta a un tocco. */
   const guarda: Apre = (v, file, episodio) => {
     const perche = percheNo(v.anime, file, episodio)
-    if (!perche) return apriLettore(v, file.nas!, episodio)
+    if (!perche) return apriLettore(v, file, episodio)
     const vlc = puoInVlc(file, leggiSchermo())
     setAvviso({ testo: vlc ? perche : `${perche} Spostalo sul NAS per vederlo da qui.`, resta: true,
       azione: vlc ? { nome: 'Apri in VLC', fn: () => inVlc(v, file, episodio) } : undefined, altra: { nome: 'Chiudi', fn: () => setAvviso(null) } })
   }
   const inVlc: Apre = (v, file, episodio) => void prova(async () => {
-    const prossimo = episodio === v.episodio + 1 && v.stato !== 'completato'
-    const titolo = unico(v.anime) ? v.anime.titolo : `${v.anime.titolo}: episodio ${sigla(v.anime, episodio)}`
+    const prossimo = siSegna(v, file, episodio)
+    const titolo = file.speciale ? `${v.anime.titolo}: ${file.speciale.nome}` : unico(v.anime) ? v.anime.titolo : `${v.anime.titolo}: episodio ${sigla(v.anime, episodio)}`
     if (leggiSchermo() === 'qui') {
       const { url } = await chiama<{ url: string }>('POST', `/file/${file.nas}/collegamento`)
-      const da = prossimo && v.ripresa ? Math.max(0, v.ripresa.secondi - 5) : 0
-      if (Number.isInteger(episodio)) sulWeb(v, episodio)
+      const da = daDove(v, file, episodio)
+      sulWeb(v, episodio, file.speciale)
       if (TELEFONO) return location.assign(perVlc(url, titolo, da))
       scaricaLista(url, titolo, da)
       return setAvviso({ testo: 'Apri il file che si è scaricato: il video parte in VLC' })
@@ -329,11 +336,11 @@ export function App() {
       testo: `${pc.nome ?? 'Il PC di casa'} è spento, oppure l'aiutante è chiuso`, errore: true,
       azione: percheNo(v.anime, file, episodio) ? undefined : { nome: 'Guarda nel browser', fn: () => guarda(v, file, episodio) },
     })
-    setAvviso({ testo: unico(v.anime) ? `Apro ${v.anime.titolo}…` : `Apro ${nomeEpisodi(v.anime, episodio)} di ${v.anime.titolo}…` })
-    const { seguito } = await chiama<{ seguito: boolean }>('POST', `/file/${file.id}/apri`, { come: 'video', ...(prossimo && { visione: v.id, episodio }) })
+    setAvviso({ testo: unico(v.anime) ? `Apro ${v.anime.titolo}…` : `Apro ${file.speciale ? `lo speciale ${file.speciale.nome}` : nomeEpisodi(v.anime, episodio)} di ${v.anime.titolo}…` })
+    const { seguito } = await chiama<{ seguito: boolean }>('POST', `/file/${file.id}/apri`, { come: 'video', ...(prossimo && { visione: v.id, ...(file.speciale ? { speciale: file.speciale.id } : { episodio }) }) })
     setAvviso({
       testo: `${titolo} aperto in VLC${seguito ? '. Si segna visto da solo verso la fine' : ''}`,
-      azione: !seguito && prossimo ? { nome: 'Segna visto', fn: () => avanza(v) } : undefined,
+      azione: !seguito && prossimo ? { nome: 'Segna visto', fn: () => (file.speciale ? segnaSpeciale(v, file.speciale) : avanza(v, true)) } : undefined,
     })
   })
 
@@ -353,21 +360,22 @@ export function App() {
   // Con una finestra aperta la pagina sotto non si può toccare: in Novità e nella scheda il messaggio, con Annulla, sta dentro la finestra.
   const inVisione = lettore ? tutte?.find((v) => v.id === lettore.visione) : undefined
   // I file della serie aperta: servono a proporre l'episodio dopo, anche quando se ne riguarda uno.
-  const [suoi, setSuoi] = useState<{ anime: number; pc: number[]; file: { episodio: number; fino: number; web: boolean; id: number }[] | 'ignoto' } | null>(null)
+  const [suoi, setSuoi] = useState<{ anime: number; pc: number[]; file: { episodio: number; fino: number; web: boolean; id: number }[] | 'ignoto'; speciali?: ReturnType<typeof perLettore>[] } | null>(null)
   const animeAperto = inVisione?.anime_id
   useEffect(() => {
     if (animeAperto === undefined) return
     let vale = true
     chiama<DatiScheda>('GET', `/anime/${animeAperto}`).then((d) => {
-      if (vale) setSuoi({ anime: animeAperto, pc: d.file.filter((f) => f.luogo === 'locale').map((f) => f.episodio),
+      if (vale) setSuoi({ anime: animeAperto, speciali: d.riepiloghi?.map(perLettore), pc: d.file.filter((f) => f.luogo === 'locale').map((f) => f.episodio),
         // Senza `sulNas` il server è ancora quello di prima: non sa quali file il browser apre.
         file: d.sulNas?.map(({ numero, fino, web, file }) => ({ episodio: numero, fino, web, id: file })) ?? d.file.filter((f) => f.luogo === 'archivio').map((f) => ({ id: f.id, episodio: f.episodio, fino: f.fino ?? f.episodio, web: true })) })
     }, () => { if (vale) setSuoi({ anime: animeAperto, pc: [], file: 'ignoto' }) })
     return () => { vale = false }
   }, [animeAperto, lettore?.file])
   const letti = suoi && suoi.anime === animeAperto ? suoi : null
-  const segue = lettore && inVisione && !unico(inVisione.anime) && inVisione.anime.episodi !== 1 ? successivo(letti?.file ?? 'cerco', lettore, { episodi: inVisione.anime.episodi, usciti: inVisione.anime.usciti, pc: letti?.pc }) : null
+  const segue = lettore && inVisione && !unico(inVisione.anime) && inVisione.anime.episodi !== 1 ? successivo(letti?.file ?? 'cerco', { ...lettore, speciale: lettore.speciale?.id }, { speciali: letti?.speciali, episodi: inVisione.anime.episodi, usciti: inVisione.anime.usciti, pc: letti?.pc }) : null
   const uscita = segue && inVisione?.anime.prossimo_ep === segue.episodio && (inVisione.anime.prossimo_il ?? 0) > Date.now() ? tempo(inVisione.anime.prossimo_il!) : undefined
+  const lettoreFile: DaGuardare = { id: lettore?.file ?? 0, luogo: 'archivio', nas: lettore?.file ?? null, speciale: lettore?.speciale }
   const messaggio = (
     <div className={`avviso ${avviso?.errore ? 'errore' : ''}`} role="status">
       {avviso && <>
@@ -524,7 +532,7 @@ export function App() {
         seleziona={(si) => setScelte(new Set(si ? mostrate.map((v) => v.id) : []))} />}
 
       {aperta && <Scheda key={aperta.id} v={aperta} visioni={tutte!} amici={amici} chiudi={chiudi} carica={carica} apri={apriScheda} guarda={guarda} inVlc={inVlc} sulWeb={sulWeb} messaggio={!inVisione && messaggio} impostazioni={() => apri({ tipo: 'impostazioni' })} />}
-      {pannello?.tipo === 'novita' && <Novita visioni={tutte ?? []} chiudi={chiudi} carica={carica} apri={apriScheda} avanza={avanza} sulWeb={sulWeb} messaggio={!inVisione && messaggio} />}
+      {pannello?.tipo === 'novita' && <Novita visioni={tutte ?? []} chiudi={chiudi} carica={carica} apri={apriScheda} avanza={(v) => avanza(v, true)} sulWeb={sulWeb} messaggio={!inVisione && messaggio} />}
       {pannello?.tipo === 'statistiche' && <Statistiche altri={inAltri} chiudi={chiudi} carica={carica} apri={apriScheda} messaggio={!inVisione && messaggio}
         avvisa={(testo, annulla) => setAvviso({ testo, azione: { nome: 'Annulla', fn: () => void prova(async () => { await annulla(); setAvviso(null) }) } })} />}
       {pannello?.tipo === 'impostazioni' && <Impostazioni chiudi={chiudi} carica={carica} confronta={() => apri({ tipo: 'confronta' })} anilist={() => apri({ tipo: 'anilist' })} />}
@@ -558,15 +566,15 @@ export function App() {
         setDomanda(null)
         void inVlc(domanda.v, domanda.file, domanda.episodio)
       }} />}
-      {lettore && inVisione && <Lettore anime={inVisione.anime} aperto={lettore} conta={lettore.episodio === inVisione.episodio + 1 && inVisione.stato !== 'completato'}
-        collega={() => chiama('POST', `/file/${lettore.file}/collegamento?anime=${inVisione.anime_id}`)} preferenze={`/anime/${inVisione.anime_id}/preferenze`} salvataggio={`/visioni/${inVisione.id}/video`} chiudi={chiudiLettore} visto={() => carica()} passaAVlc={() => { if (Number.isInteger(lettore.episodio)) sulWeb(inVisione, lettore.episodio) }}
-        avanti={segue && { episodio: segue.episodio, perche: segue.perche, quando: uscita, apri: () => { if (segue.file) apriLettore(inVisione, segue.file.id, segue.episodio, segue.file.fino) } }} messaggio={messaggio} />}
+      {lettore && inVisione && <Lettore anime={inVisione.anime} aperto={lettore} conta={siSegna(inVisione, lettoreFile, lettore.episodio)}
+        collega={() => chiama('POST', `/file/${lettore.file}/collegamento?anime=${inVisione.anime_id}`)} preferenze={`/anime/${inVisione.anime_id}/preferenze`} salvataggio={`/visioni/${inVisione.id}/video`} chiudi={chiudiLettore} visto={() => carica()} passaAVlc={() => { sulWeb(inVisione, lettore.episodio, lettoreFile.speciale) }}
+        avanti={segue && { episodio: segue.episodio, speciale: segue.speciale?.nome, perche: segue.perche, quando: uscita, apri: () => { if (segue.speciale) apriLettore(inVisione, { id: segue.speciale.id, luogo: 'archivio', nas: segue.speciale.nas, speciale: segue.speciale }, segue.episodio); else if (segue.file) apriLettore(inVisione, { id: segue.file.id, luogo: 'archivio', nas: segue.file.id }, segue.episodio, segue.file.fino) } }} messaggio={messaggio} />}
     </>
   )
 }
 
-function sottotitolo({ anime, vista_il, episodio, ripresa }: Visione) {
-  if (ripresa) return `${unico(anime) ? 'Interrotto' : `Ep. ${sigla(anime, episodio + 1)} interrotto`} a ${orologio(ripresa.secondi)}`
+function sottotitolo({ anime, vista_il, episodio, ripresa, prossimo }: Visione) {
+  if (ripresa) return `${unico(anime) ? 'Interrotto' : prossimo?.speciale ? `Speciale interrotto` : `Ep. ${sigla(anime, episodio + 1)} interrotto`} a ${orologio(ripresa.secondi)}`
   if (anime.prossimo_ep && anime.prossimo_il && anime.prossimo_il > Date.now()) return `Ep. ${anime.prossimo_ep} in uscita ${tempo(anime.prossimo_il)}`
   if (vista_il) return `Visto ${tempo(vista_il)}`
   return infoAnime({ ...anime, episodi: null })
@@ -574,20 +582,19 @@ function sottotitolo({ anime, vista_il, episodio, ripresa }: Visione) {
 
 /** Prossimo episodio, nel browser. Se non si può, il messaggio dice perché. */
 function Guarda({ v, guarda }: { v: Visione; guarda: Apre }) {
-  const ep = v.episodio + 1
   if (!v.prossimo) return null
   const verbo = v.ripresa ? 'Riprendi' : 'Guarda'
   const da = v.ripresa ? ` da ${orologio(v.ripresa.secondi)}` : ''
-  const quali = nomeEpisodi(v.anime, ep, v.prossimo.fino)
+  const quali = nomeProssimo(v)
   const testo = unico(v.anime) ? `${verbo} ${v.anime.titolo}${da}` : `${verbo} ${quali} di ${v.anime.titolo}${da}`
-  return <button className="guarda" title={`${verbo} ${quali}${da} (${nomeLuogo[v.prossimo.nas === null ? 'locale' : 'archivio']})`} aria-label={testo} onClick={() => guarda(v, v.prossimo!, ep)}><Icona nome="play" piena /></button>
+  return <button className="guarda" title={`${verbo} ${quali}${da} (${nomeLuogo[v.prossimo.nas === null ? 'locale' : 'archivio']})`} aria-label={testo} onClick={() => guarda(v, v.prossimo!, numeroProssimo(v))}><Icona nome="play" piena /></button>
 }
 
 function PiuUno({ v, avanza }: { v: Visione; avanza: (v: Visione) => void }) {
   if (unico(v.anime)) return <button className="piu" onClick={() => avanza(v)} title="Segna visto" aria-label={`Segna visto ${v.anime.titolo}`}><Icona nome="spunta" /></button>
   return (
-    <button className="piu" onClick={() => avanza(v)} title="Segna visto il prossimo episodio"
-      aria-label={`Segna visto il prossimo episodio di ${v.anime.titolo}`}>+1</button>
+    <button className="piu" onClick={() => avanza(v)} title={v.prossimo?.speciale ? `Segna visto ${nomeProssimo(v)}` : 'Segna visto il prossimo episodio'}
+      aria-label={`Segna visto ${v.prossimo?.speciale ? nomeProssimo(v) : 'il prossimo episodio'} di ${v.anime.titolo}`}>+1</button>
   )
 }
 

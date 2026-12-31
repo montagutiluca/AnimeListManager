@@ -301,6 +301,11 @@ details summary { cursor: pointer; min-height: 32px; }
 .episodi-file { display: grid; grid-template-columns: repeat(auto-fill, minmax(48px, 1fr)); gap: 8px; max-height: 300px; overflow: auto; padding: 4px; }
 .episodi-file p { grid-column: 1 / -1; }
 .episodi-file button { padding: 0; min-height: 44px; font-variant-numeric: tabular-nums; }
+/* "Visto" di uno speciale: premuto è pieno, così non lo dice solo il colore. */
+.segna { width: 44px; min-height: 44px; padding: 0; flex: none; }
+.segna[aria-pressed='true'] { background: var(--primario); border-color: var(--primario); color: var(--su-primario); }
+/* Speciali: si distinguono per la S e per il bordo, non solo per il colore. */
+.episodi-file .speciale { border: 2px dashed var(--accento); color: var(--accento); font-weight: 600; }
 .episodi-file .assente { opacity: 1; color: var(--errore); border: 1px dashed currentColor; text-decoration: line-through; }
 .episodi-file button[data-visto='true'] { background: var(--piano2); border-color: transparent; color: var(--tenue); }
 .conferma { position: sticky; bottom: -1px; margin: 0 -20px -20px; padding: 14px 20px; background: var(--piano); border-top: 1px solid var(--bordo); display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }

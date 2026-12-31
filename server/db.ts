@@ -306,6 +306,26 @@ CREATE TABLE IF NOT EXISTS ospite_ripresa (
   durata INTEGER NOT NULL,
   il INTEGER NOT NULL
 );
+-- Speciali e riepiloghi, che non hanno un numero di episodio (vedi speciali.ts). visto_il NULL: iniziato e non finito.
+CREATE TABLE IF NOT EXISTS speciale_visione (
+  visione_id INTEGER NOT NULL REFERENCES visione(id) ON DELETE CASCADE,
+  chiave TEXT NOT NULL,
+  secondi INTEGER NOT NULL DEFAULT 0,
+  durata INTEGER NOT NULL DEFAULT 0,
+  visto_il INTEGER,
+  il INTEGER NOT NULL,
+  PRIMARY KEY (visione_id, chiave)
+);
+CREATE TABLE IF NOT EXISTS ospite_speciale (
+  ospite_visione_id INTEGER NOT NULL REFERENCES ospite_visione(id) ON DELETE CASCADE,
+  chiave TEXT NOT NULL,
+  secondi INTEGER NOT NULL DEFAULT 0,
+  durata INTEGER NOT NULL DEFAULT 0,
+  visto_il INTEGER,
+  il INTEGER NOT NULL,
+  origine TEXT NOT NULL DEFAULT 'sua' CHECK (origine IN ('sua','insieme')),
+  PRIMARY KEY (ospite_visione_id, chiave)
+);
 -- Audio, sottotitoli e velocità scelti per una serie. amico_id NULL: l'amministratore.
 CREATE TABLE IF NOT EXISTS preferenza_video (
   amico_id INTEGER REFERENCES amico(id) ON DELETE CASCADE,

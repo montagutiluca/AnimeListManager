@@ -1,9 +1,8 @@
 import { useDeferredValue, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import {
-  STATI, TIPI, chiama, dopo, infoAnime, nomeEpisodi, nomeLuogo, sigla, tempo, data,
-  type Anime, type DatiScheda, type Luogo, type Stato, type Tipo, type Visione,
-} from './api.ts'
-import { Finestra, useAzione, type Apre } from './Pannelli.tsx'
+  STATI, TIPI, chiama, infoAnime, nomeEpisodi, nomeLuogo, sigla, tempo, data,
+  type Anime, type DatiScheda, type Luogo, type Stato, type Tipo, type Visione, nomeProssimo, type Speciale } from './api.ts'
+import { Finestra, RigaSpeciale, useAzione, type Apre } from './Pannelli.tsx'
 import { SOLO_VLC, fileEpisodio, unFile } from './guarda.ts'
 import { Pezzo } from './Pezzo.tsx'
 import { useSchermo } from './schermo.ts'
@@ -330,29 +329,20 @@ export function AggiungiAltro({ chiudi, carica, apri }: { chiudi: () => void; ca
 
 // ---------- Scheda ----------
 
-/** "Serie - 4x15 (S1) - Il ponte.mp4" -> "Il ponte" */
-const nomeSpeciale = (nome: string) => /\d+x\d+\w*(?:\s*\(S\d+\))?\s*-\s*(.+)\.\w+$/i.exec(nome)?.[1] ?? nome.replace(/\.\w+$/, '')
-
 /** Stagioni con dentro gli episodi. Se ne apre una per volta: con 9 stagioni la scheda resta corta. */
-export function Stagioni({ v, scheda, guarda }: { v: Visione; scheda: DatiScheda; guarda: Apre }) {
+export function Stagioni({ v, scheda, guarda, segna, occupato }: { v: Visione; scheda: DatiScheda; guarda: Apre; segna: (s: Speciale, visto: boolean) => void; occupato: boolean }) {
   const stagioni = v.anime.stagioni ?? []
   const qui = useSchermo() === 'qui'
-  const prossima = v.stato === 'completato' ? undefined : stagioni.find((s) => v.episodio + 1 >= s.primo && v.episodio + 1 < s.primo + s.episodi)
-  const [aperta, setAperta] = useState<number | null>(prossima?.numero ?? (stagioni.length === 1 ? stagioni[0].numero : null))
+  const lui = v.prossimo?.speciale, primaDi = lui && scheda.riepiloghi?.find((x) => x.chiave === lui.chiave)?.stagione
+  const prossima = v.stato === 'completato' ? undefined : stagioni.find((s) => (lui ? s.numero === primaDi : v.episodio + 1 >= s.primo && v.episodio + 1 < s.primo + s.episodi))
+  const [aperta, setAperta] = useState<number | null>(primaDi === 0 ? 0 : prossima?.numero ?? (stagioni.length === 1 ? stagioni[0].numero : null))
   const tutti = (scheda.riepiloghi ?? []).filter((r) => !qui || r.luogo === 'archivio')
   // Con una stagione vera stanno al loro posto tra gli episodi; gli altri in un gruppo a parte.
   const suoi = (s: (typeof stagioni)[number]) => tutti.filter((r) => r.stagione === s.numero && r.episodio >= s.primo - 1 && r.episodio < s.primo + s.episodi)
   const alPosto = new Set(stagioni.flatMap(suoi))
   const speciali = tutti.filter((r) => !alPosto.has(r))
-  const speciale = (r: (typeof tutti)[number]) => {
-    const nome = nomeSpeciale(r.nome)
-    return (
-      <li key={`s${r.id}`} data-visto={r.episodio < v.episodio}>
-        <span>{nome}<small>Speciale, non conta come episodio</small></span>
-        <button className="guarda" title={`Guarda ${nome}`} aria-label={`Guarda lo speciale ${nome}`} onClick={() => guarda(v, unFile(r), dopo(r.episodio))}><Icona nome="play" piena /></button>
-      </li>
-    )
-  }
+  const speciale = (r: (typeof tutti)[number]) => <RigaSpeciale key={`s${r.id}`} v={v} r={r} guarda={guarda} segna={segna} occupato={occupato} />
+  const specialiVisti = speciali.filter((r) => v.speciali?.[r.chiave ?? '']?.visto).length
   const testi = new Map(scheda.episodi.map((e) => [e.numero, e]))
   const file = new Map<number, DatiScheda['file']>()
   for (const f of scheda.file) if (!qui || f.luogo === 'archivio') file.set(f.episodio, [...(file.get(f.episodio) ?? []), f])
@@ -384,7 +374,7 @@ export function Stagioni({ v, scheda, guarda }: { v: Visione; scheda: DatiScheda
     )
   }
   return (
-    <Pezzo titolo="Stagioni ed episodi" stato={[stagioni.length === 1 ? '1 stagione' : `${stagioni.length} stagioni`, prossima && `il prossimo è ${sigla(v.anime, v.episodio + 1)}`, mancano.size > 0 && (mancano.size === 1 ? 'manca un episodio' : `mancano ${mancano.size} episodi`)].filter(Boolean).join(' · ')} grave={mancano.size > 0}>
+    <Pezzo titolo="Stagioni ed episodi" stato={[stagioni.length === 1 ? '1 stagione' : `${stagioni.length} stagioni`, lui ? `il prossimo è ${nomeProssimo(v)}` : prossima && `il prossimo è ${sigla(v.anime, v.episodio + 1)}`, mancano.size > 0 && (mancano.size === 1 ? 'manca un episodio' : `mancano ${mancano.size} episodi`)].filter(Boolean).join(' · ')} grave={mancano.size > 0}>
       {stagioni.length === 0 && <p className="tenue">Il numero di episodi non è ancora noto. Puoi scriverlo in fondo, in Altro, Modifica i dati.</p>}
       <ul className="stagioni">
         {stagioni.map((s) => {
@@ -407,10 +397,8 @@ export function Stagioni({ v, scheda, guarda }: { v: Visione; scheda: DatiScheda
         })}
         {speciali.length > 0 && (
           <li>
-            <button className="stagione" aria-expanded={aperta === 0} onClick={() => setAperta(aperta === 0 ? null : 0)}><strong>Speciali</strong><small>{speciali.length}, non contano come episodi</small><Icona nome="freccia" /></button>
-            {aperta === 0 && <ul className="righe episodi">{speciali.map((f) => (
-              <li key={f.id}><span>{f.nome.replace(/\.\w+$/, '')}</span><button className="guarda" aria-label={`Guarda ${f.nome}`} onClick={() => guarda(v, unFile(f), dopo(f.episodio))}><Icona nome="play" piena /></button></li>
-            ))}</ul>}
+            <button className="stagione" aria-expanded={aperta === 0} onClick={() => setAperta(aperta === 0 ? null : 0)}><strong>Speciali</strong><small>{specialiVisti === speciali.length ? <><Icona nome="spunta" />Visti, {speciali.length}</> : `${specialiVisti ? `${specialiVisti} visti su ` : ''}${speciali.length}`}</small><Icona nome="freccia" /></button>
+            {aperta === 0 && <ol className="righe episodi">{speciali.map(speciale)}</ol>}
           </li>
         )}
       </ul>

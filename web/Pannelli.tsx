@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import {
-  STATI, altro, chiama, data, infoAnime, infoBreve, nomeEpisodi, sigla, unico, nomeLuogo, nomeStato, orologio, type Amico, type DaGuardare, type DatiScheda, type Episodio, type Stato, type Trovato, type Visione,
-  dopo, numeroEpisodio, tratto,
-} from './api.ts'
+  STATI, altro, chiama, data, infoAnime, infoBreve, sigla, unico, nomeLuogo, nomeStato, orologio, type Amico, type DaGuardare, type DatiScheda, type Episodio, type Stato, type Trovato, type Visione,
+  dopo, numeroEpisodio, tratto, nomeProssimo, numeroProssimo, type Speciale } from './api.ts'
 import { Modifica, Punto, Stagioni, Versioni } from './Altri.tsx'
 import { TitoliEpisodi } from './TitoliEpisodi.tsx'
 import { CollegaFile } from './FileSingoli.tsx'
@@ -11,7 +10,7 @@ import { RinominaVideo } from './RinominaVideo.tsx'
 import { Archivia, Spostamenti } from './Archivia.tsx'
 import { Uscita } from './Novita.tsx'
 import { APunto, Pezzo } from './Pezzo.tsx'
-import { fileEpisodio, percheNo, puoInVlc, unFile } from './guarda.ts'
+import { fileEpisodio, percheNo, puoInVlc, fileSpeciale, nomeSpeciale } from './guarda.ts'
 import { useSchermo } from './schermo.ts'
 import { LingueNeiFile, MenuLingue } from './Lingue.tsx'
 import { Icona, Romaji } from './Icone.tsx'
@@ -124,7 +123,8 @@ export function Scheda({ v, visioni, amici, chiudi, carica, apri, guarda, inVlc,
       if (!ok) setEpisodio(String(v.episodio))
     }
   }
-  const avanza = (delta: 1 | -1) => esegui(() => chiama('POST', `/visioni/${v.id}/avanza`, { delta }))
+  const avanza = (delta: 1 | -1, episodio = false) => esegui(() => chiama('POST', `/visioni/${v.id}/avanza`, { delta, ...(episodio && { episodio }) }))
+  const segna = (s: Speciale, visto: boolean) => void esegui(() => chiama('POST', `/visioni/${v.id}/speciale`, { speciale: s.id, visto }))
   const nuovaVisione = async (rewatch: boolean) => {
     const r = await esegui(() => chiama<{ id: number }>('POST', `/anime/${anime.id}/visioni`, { rewatch }))
     if (r) apri(r.id)
@@ -158,7 +158,7 @@ export function Scheda({ v, visioni, amici, chiudi, carica, apri, guarda, inVlc,
       {errore}
       <APunto anime={anime} episodio={v.episodio} stato={v.stato} ripresa={v.ripresa} />
       <Principale v={v} guarda={guarda} inVlc={inVlc} sposta={scheda && !scheda.soloLettura && scheda.file.some((f) => f.luogo === 'locale') ? () => setArchivia(true) : null} />
-      <Uscita v={v} occupato={occupato} visto={() => void avanza(1)} sulWeb={sulWeb} />
+      <Uscita v={v} occupato={occupato} visto={() => void avanza(1, true)} sulWeb={sulWeb} />
       {rinominaVideo && <RinominaVideo animeId={anime.id} titolo={anime.titolo} chiudi={() => setRinominaVideo(false)} carica={async () => { await Promise.all([carica(), ricarica()]) }} />}
       {rinomina && <Rinomina animeId={anime.id} titolo={anime.titolo} chiudi={() => setRinomina(false)} carica={async () => { await Promise.all([carica(), ricarica()]) }} />}
       {archivia && <Archivia animeId={anime.id} titolo={anime.titolo} chiudi={() => setArchivia(false)} carica={async () => { await Promise.all([carica(), ricarica()]) }} />}
@@ -173,7 +173,7 @@ export function Scheda({ v, visioni, amici, chiudi, carica, apri, guarda, inVlc,
           </label>
           {anime.stagioni ? <Punto v={v} occupato={occupato} vai={(n) => void modifica({ episodio: n })} /> : unico(anime) ? null : <div className="campo"><label htmlFor="episodio">Episodio{anime.episodi ? ` (di ${anime.episodi})` : ''}</label>
             <span className="contatore">
-              <button aria-label="Un episodio indietro" disabled={occupato || v.episodio === 0} onClick={() => avanza(-1)}><Icona nome="meno" /></button>
+              <button aria-label="Un episodio indietro" disabled={occupato || (v.episodio === 0 && !Object.values(v.speciali ?? {}).some((s) => s.visto))} onClick={() => avanza(-1)}><Icona nome="meno" /></button>
               <input id="episodio" inputMode="numeric" value={episodio} onChange={(e) => setEpisodio(e.target.value)} onBlur={salvaEpisodio}
                 onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} />
               <button aria-label="Un episodio avanti" disabled={occupato || v.stato === 'completato'} onClick={() => avanza(1)}><Icona nome="piu" /></button>
@@ -194,9 +194,9 @@ export function Scheda({ v, visioni, amici, chiudi, carica, apri, guarda, inVlc,
         </label>
       </section>
 
-      {scheda && altri && anime.formato === 'TV' && <Stagioni key={`s${v.id}`} v={v} scheda={scheda} guarda={guarda} />}
+      {scheda && altri && anime.formato === 'TV' && <Stagioni key={`s${v.id}`} v={v} scheda={scheda} guarda={guarda} segna={segna} occupato={occupato} />}
       {scheda && altri && <Versioni v={v} scheda={scheda} guarda={guarda} />}
-      {scheda && !altri && <Episodi key={`e${v.id}`} v={v} scheda={scheda} guarda={guarda} />}
+      {scheda && !altri && <Episodi key={`e${v.id}`} v={v} scheda={scheda} guarda={guarda} segna={segna} occupato={occupato} />}
       {scheda && (scheda.sinossi || !altri && !scheda.chiaveTmdb) && (
         <Pezzo titolo="Trama" stato={scheda.sinossi && scheda.sinossiInglese ? 'In inglese' : undefined}>
           {scheda.sinossi && <p className="sinossi" lang={scheda.sinossiInglese ? 'en' : undefined}>{scheda.sinossi}</p>}
@@ -325,10 +325,24 @@ function AmiciInsieme({ anime, amici }: { anime: Visione['anime']; amici: NonNul
   )
 }
 
-/** "Serie - 1x13R - Il riassunto.mp4" -> "Il riassunto" */
-const titoloRiepilogo = (nome: string) => /\dR\s*-\s*(.+)\.\w+$/.exec(nome)?.[1] ?? 'Riepilogo'
+/** Riga di uno speciale: si guarda, si riprende e si segna come un episodio. */
+export function RigaSpeciale({ v, r, prima, guarda, segna, occupato }: {
+  v: Visione; r: NonNullable<DatiScheda['riepiloghi']>[number]; prima?: string; guarda: Apre; segna: (s: Speciale, visto: boolean) => void; occupato: boolean
+}) {
+  const f = fileSpeciale(r), nome = nomeSpeciale(r)
+  const p = r.chiave === undefined ? undefined : v.speciali?.[r.chiave]
+  const prossimo = v.prossimo?.speciale?.chiave === r.chiave && r.chiave !== undefined
+  const info = ['Speciale', p?.visto ? 'visto' : p?.durata ? `interrotto a ${orologio(p.secondi)}` : prossimo && 'prossimo', f.nas === null && 'solo sul PC', f.nas !== null && f.web === false && 'si apre solo in VLC'].filter(Boolean).join(' · ')
+  return (
+    <li data-visto={p?.visto ?? false} data-prossimo={prossimo || undefined}>
+      <span>{prima}{nome}<small>{info}</small></span>
+      {f.speciale && v.speciali && <button className="segna" aria-pressed={p?.visto ?? false} disabled={occupato} title={p?.visto ? 'Togli visto' : 'Segna visto'} aria-label={`Visto: speciale ${nome}`} onClick={() => segna(f.speciale!, !p?.visto)}><Icona nome="spunta" /></button>}
+      <button className="guarda" title={`Guarda ${nome}`} aria-label={`Guarda lo speciale ${nome}`} onClick={() => guarda(v, f, dopo(r.episodio))}><Icona nome="play" piena /></button>
+    </li>
+  )
+}
 
-function Episodi({ v, scheda, guarda }: { v: Visione; scheda: DatiScheda; guarda: Apre }) {
+function Episodi({ v, scheda, guarda, segna, occupato }: { v: Visione; scheda: DatiScheda; guarda: Apre; segna: (s: Speciale, visto: boolean) => void; occupato: boolean }) {
   const qui = useSchermo() === 'qui'
   const riepiloghi = (scheda.riepiloghi ?? []).filter((r) => !qui || r.luogo === 'archivio')
   const mancano = new Set(scheda.luoghi.flatMap((l) => l.mancano))
@@ -337,12 +351,9 @@ function Episodi({ v, scheda, guarda }: { v: Visione; scheda: DatiScheda; guarda
   const numeri = [...new Set([...testi.keys(), ...scheda.file.map((f) => f.episodio), ...mancano])].sort((a, b) => a - b)
   if (!numeri.length && !riepiloghi.length) return null
   const extra = (r: NonNullable<DatiScheda['riepiloghi']>[number]) => (
-    <li key={`r${r.id}`} data-visto={r.episodio < v.episodio}>
-      <span>{numeroEpisodio(dopo(r.episodio))}. {titoloRiepilogo(r.nome)}<small>Riepilogo o speciale, non conta come episodio</small></span>
-      <button className="guarda" title="Guarda il riepilogo" aria-label={`Guarda ${titoloRiepilogo(r.nome)}`} onClick={() => guarda(v, unFile(r), dopo(r.episodio))}><Icona nome="play" piena /></button>
-    </li>
+    <RigaSpeciale key={`r${r.id}`} v={v} r={r} prima={`${numeroEpisodio(dopo(r.episodio))}. `} guarda={guarda} segna={segna} occupato={occupato} />
   )
-  const prossimo = v.stato === 'completato' ? null : v.episodio + 1
+  const prossimo = v.stato === 'completato' || v.prossimo?.speciale ? null : v.episodio + 1
   const oggi = new Date().toISOString().slice(0, 10)
   const riga = (n: number) => {
     const e: Partial<Episodio> = testi.get(n) ?? {}
@@ -363,7 +374,7 @@ function Episodi({ v, scheda, guarda }: { v: Visione; scheda: DatiScheda; guarda
   }
   const dopoDi = (n: number) => riepiloghi.filter((r) => r.episodio === n).map(extra)
   const primi = new Set([0, ...numeri])
-  const seguito = prossimo !== null && numeri.includes(prossimo) ? `il prossimo è il ${prossimo}${testi.get(prossimo)?.titolo ? `, ${testi.get(prossimo)!.titolo}` : ''}` : ''
+  const seguito = v.prossimo?.speciale ? `il prossimo è ${nomeProssimo(v)}` : prossimo !== null && numeri.includes(prossimo) ? `il prossimo è il ${prossimo}${testi.get(prossimo)?.titolo ? `, ${testi.get(prossimo)!.titolo}` : ''}` : ''
   return (
     <Pezzo titolo="Episodi" stato={[v.stato === 'completato' ? 'Tutti visti' : v.episodio === 1 ? '1 visto' : v.episodio ? `${v.episodio} visti` : 'Nessuno visto', seguito].filter(Boolean).join(', ')}>
       <ol className="righe episodi scorrevole">{dopoDi(0)}{numeri.flatMap((n) => [riga(n), ...dopoDi(n)])}{riepiloghi.filter((r) => !primi.has(r.episodio)).map(extra)}</ol>
@@ -376,8 +387,8 @@ function Principale({ v, guarda, inVlc, sposta }: { v: Visione; guarda: Apre; in
   const schermo = useSchermo()
   const p = v.prossimo
   if (!p) return null
-  const ep = v.episodio + 1
-  const quale = nomeEpisodi(v.anime, ep, p.fino)
+  const ep = numeroProssimo(v)
+  const quale = nomeProssimo(v)
   const testo = v.ripresa ? `Riprendi ${quale} da ${orologio(v.ripresa.secondi)}` : `Guarda ${quale}`
   const perche = percheNo(v.anime, p, ep)
   const vlc = puoInVlc(p, schermo)

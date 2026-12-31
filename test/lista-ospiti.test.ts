@@ -22,7 +22,7 @@ test('un ospite aggiunge alla sua lista un titolo del catalogo', async (t) => {
   assert.equal(r.codice, 200)
   const [x] = await lista(giulia)
   assert.deepEqual([x.titolo, x.disponibile, x.web], ['Alfa', true, true])
-  assert.deepEqual(x.mia, { stato: 'da_guardare', episodio: 0, voto: null, note: '', iniziata_il: null, finita_il: null, vista_il: null, ripresa: null, prossimo: { episodio: 1, fino: 1, web: true, avviso: null } })
+  assert.deepEqual(x.mia, { stato: 'da_guardare', episodio: 0, voto: null, note: '', iniziata_il: null, finita_il: null, vista_il: null, ripresa: null, speciali: [], prossimo: { episodio: 1, fino: 1, web: true, avviso: null } })
   assert.deepEqual((await giulia('GET', '/ospite/titoli/1')).dati.mia, x.mia)
 })
 

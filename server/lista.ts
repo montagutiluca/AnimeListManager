@@ -2,7 +2,8 @@ import { ErroreDati } from './errori.ts'
 import { XMLParser, XMLValidator } from 'fast-xml-parser'
 import { transazione, type DB } from './db.ts'
 import { annota } from './statistiche.ts'
-import { dopoAnnulla, dopoModifica, dopoRitiro } from './insieme.ts'
+import { dopoAnnulla, dopoModifica, dopoRitiro, specialeInsieme } from './insieme.ts'
+import { leggiPunti, prossimoSpeciale, puntoDi, restano, scriviVisto, specialiDi, togliOltre, togliPunto, trovaSpeciale } from './speciali.ts'
 import { TITOLO } from './titoli.ts'
 import { salvaMedia, type CercaPerId } from './anilist.ts'
 import { leggiLingue, scriviLingue } from './lingue.ts'
@@ -113,15 +114,15 @@ export interface Modifica {
   amici?: number[]
 }
 
-/** Che cosa cambia in una visione: vale per l'amministratore e per gli ospiti. */
-export function calcola(v: Posizione, m: Pick<Modifica, 'stato' | 'episodio'>, totale: number | null, ora = Date.now()): Posizione {
+/** Che cosa cambia in una visione: vale per l'amministratore e per gli ospiti. `restaAltro`: dopo l'ultimo episodio ci sono speciali da vedere. */
+export function calcola(v: Posizione, m: Pick<Modifica, 'stato' | 'episodio'>, totale: number | null, ora = Date.now(), restaAltro: () => boolean = () => false): Posizione {
   let episodio = m.episodio ?? v.episodio
   if (m.episodio !== undefined && totale !== null && episodio > totale) {
     throw new ErroreDati(`Questa serie ha ${totale} episodi`)
   }
   let stato = m.stato ?? v.stato
   if (m.stato === undefined && episodio !== v.episodio) {
-    if (totale !== null && episodio === totale) stato = 'completato'
+    if (totale !== null && episodio === totale && !restaAltro()) stato = 'completato'
     else if (episodio > v.episodio || v.stato === 'completato') stato = 'in_corso'
   }
   // Segnare "completato" a mano equivale ad aver visto tutti gli episodi.
@@ -138,7 +139,8 @@ export function modificaVisione(db: DB, id: number, m: Modifica) {
   transazione(db, () => {
     const v = trovaVisione(db, id)
     const ora = Date.now()
-    const n = calcola(v, m, totaleEpisodi(db, v.anime_id), ora)
+    const n = calcola(v, m, totaleEpisodi(db, v.anime_id), ora, () => restano(db, 'mia', id, v.anime_id))
+    if (n.episodio < v.episodio) togliOltre(db, 'mia', id, v.anime_id, n.episodio)
     db.prepare(`UPDATE visione SET stato=?, episodio=?, voto=?, note=?, lingua=?, iniziata_il=?, finita_il=?, vista_il=?
       WHERE id=?`).run(
       n.stato, n.episodio, m.voto === undefined ? v.voto : m.voto, m.note ?? v.note,
@@ -169,6 +171,40 @@ export function avanza(db: DB, id: number, delta: number) {
   modificaVisione(db, id, { episodio: Math.max(0, Math.min(totale ?? Infinity, v.episodio + delta)) })
 }
 
+/** Uno speciale visto, o da rimettere tra quelli da vedere. `file`: uno qualunque dei suoi. */
+export function segnaSpeciale(db: DB, id: number, file: number, visto: boolean) {
+  transazione(db, () => {
+    const v = trovaVisione(db, id)
+    const { chiave } = trovaSpeciale(specialiDi(db, v.anime_id).get(v.anime_id), file)
+    if (!visto) {
+      specialeInsieme(db, id, chiave, null)
+      return togliPunto(db, 'mia', id, chiave)
+    }
+    if (puntoDi(db, 'mia', id, chiave)?.visto) return
+    const ora = Date.now()
+    scriviVisto(db, 'mia', id, chiave, ora)
+    db.prepare("UPDATE visione SET stato = CASE stato WHEN 'completato' THEN stato ELSE 'in_corso' END, vista_il = ?1, iniziata_il = COALESCE(iniziata_il, ?1) WHERE id = ?2").run(ora, id)
+    specialeInsieme(db, id, chiave, ora)
+    const totale = totaleEpisodi(db, v.anime_id)
+    // Era l'ultimo da vedere.
+    if (v.stato !== 'completato' && totale !== null && v.episodio >= totale && !restano(db, 'mia', id, v.anime_id)) modificaVisione(db, id, { stato: 'completato' })
+  })
+}
+
+/** Un passo avanti o indietro, a mano: può essere uno speciale. */
+export function passo(db: DB, id: number, delta: 1 | -1, soloEpisodio = false): { stato: Stato; speciale: number | null } {
+  return transazione(db, () => {
+    const v = trovaVisione(db, id)
+    const tutti = soloEpisodio ? undefined : specialiDi(db, v.anime_id).get(v.anime_id)
+    const punti = leggiPunti(db, 'mia', id).get(id)
+    const s = delta > 0 ? v.stato === 'completato' ? null : prossimoSpeciale(tutti, punti, v.episodio, totaleEpisodi(db, v.anime_id))
+      : tutti?.findLast((x) => x.stagione !== 0 && x.dopo === v.episodio && punti?.get(x.chiave)?.visto) ?? null
+    if (s) segnaSpeciale(db, id, s.file[0].id, delta > 0)
+    else avanza(db, id, delta)
+    return { stato: trovaVisione(db, id).stato, speciale: s?.file[0].id ?? null }
+  })
+}
+
 export interface Posizione {
   stato: Stato
   episodio: number
@@ -184,7 +220,10 @@ export function ripristina(db: DB, id: number, p: Posizione) {
     db.prepare('UPDATE visione SET stato=?, episodio=?, iniziata_il=?, finita_il=?, vista_il=? WHERE id=?')
       .run(p.stato, p.episodio, p.iniziata_il, p.finita_il, p.vista_il, id)
     // Annullare toglie gli episodi dal diario; non ne aggiunge.
-    if (p.episodio < v.episodio) annota(db, id, v.episodio, p.episodio)
+    if (p.episodio < v.episodio) {
+      annota(db, id, v.episodio, p.episodio)
+      togliOltre(db, 'mia', id, v.anime_id, p.episodio)
+    }
     dopoAnnulla(db, id, p)
   })
 }

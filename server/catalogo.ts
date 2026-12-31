@@ -7,6 +7,7 @@ import type { DB } from './db.ts'
 import { ErroreDati } from './errori.ts'
 import { leggiLingue, type Lingua } from './lingue.ts'
 import { episodiUsciti } from './lista.ts'
+import { SQL_WEB, sulNasDi } from './speciali.ts'
 import { elencaEpisodi, leggiStagioni, type Stagione } from './stagioniVideo.ts'
 import { TITOLO } from './titoli.ts'
 import { testiDi } from './tmdb.ts'
@@ -16,10 +17,6 @@ import { ultimoSuiSiti } from './uscite.ts'
  * Ciò che gli ospiti possono vedere: titoli nella lista dell'amministratore, con file sul NAS, non nascosti.
  * Le risposte si costruiscono qui da zero: niente nomi di file, percorsi, voti o note dell'amministratore.
  */
-
-/** Formati che i browser aprono, tolti i file che l'elenco di VideoOptimizer dà per illeggibili. Richiede `problema_web w`. */
-const WEB = ['mp4', 'm4v', 'webm', 'mkv', 'mov']
-const SQL_WEB = `(${WEB.map((e) => `f.percorso LIKE '%.${e}'`).join(' OR ')}) AND w.esito IS NOT 'chiuso'`
 
 export interface Titolo {
   id: number; tipo: string; titolo: string; romaji: string | null; inglese: string | null; formato: string | null
@@ -132,6 +129,9 @@ function usciti(db: DB, id: number): number | null {
 /** Per il lettore dell'amministratore: il file che il browser apre meglio, episodio per episodio. */
 export const sulNas = (db: DB, id: number) => (presenti(db, [id]).get(id) ?? []).map(({ numero, fino, web, file }) => ({ numero, fino, web, file }))
 
+/** Speciali sul NAS, come li vede un ospite: niente nomi di file. `id` serve ad aprirli. */
+export const specialiOspite = (db: DB, id: number) => (sulNasDi(db, id).get(id) ?? []).map(({ dopo, stagione, titolo, file: [f] }) => ({ id: f.id, dopo, stagione, titolo, web: f.web, avviso: f.avviso }))
+
 /** Scheda di un titolo. `sempre`: anche se non è più nel catalogo, perché sta nella lista di chi la chiede. */
 export function schedaOspite(db: DB, id: number, sempre = false) {
   const v = visibili(db, id).get(id)
@@ -141,6 +141,7 @@ export function schedaOspite(db: DB, id: number, sempre = false) {
   return {
     ...leggiTitoli(db, [id]).get(id)!, web: v?.web ?? false, disponibile: v !== undefined, usciti: usciti(db, id), sinossi: testi.sinossi, sinossiInglese: testi.sinossiInglese,
     presenti: v ? (presenti(db, [id]).get(id) ?? []).map(({ numero, fino, web, avviso }) => ({ numero, fino, web, avviso, titolo: nomi.get(numero) ?? null })) : [],
+    speciali: v ? specialiOspite(db, id) : [],
   }
 }
 

@@ -8,7 +8,7 @@ import type { DB } from './db.ts'
 import { ErroreDati } from './errori.ts'
 import { aggiornaSchede, cercaPerId, cercaPerTitolo, salvaMedia, type CercaPerId } from './anilist.ts'
 import {
-  STATI, avanza, creaVisione, eliminaVisione, leggiLista, leggiScheda, modificaInsieme, modificaVisione, ripristina,
+  STATI, passo, segnaSpeciale, creaVisione, eliminaVisione, leggiLista, leggiScheda, modificaInsieme, modificaVisione, ripristina,
   type Modifica, type Posizione, type Stato,
 } from './lista.ts'
 import {
@@ -18,7 +18,8 @@ import { discoDiretto, type Avvia, type Disco, type Radici } from './disco.ts'
 import type { Ponte } from './ponte.ts'
 import { rottePreferenze } from './preferenze.ts'
 import { ROTTA_SOTTOTITOLI, ROTTA_VIDEO, rotteVideo } from './video.ts'
-import { conRipresa, creaRiproduzione, type Riproduzione } from './riproduzione.ts'
+import { conSpeciali } from './speciali.ts'
+import { conRipresa, creaRiproduzione, numeroDi, type Riproduzione } from './riproduzione.ts'
 import { creaArchiviazione, type Archiviazione, type Destinazione } from './archiviazione.ts'
 import { conUscite, creaUscite, type Uscite } from './uscite.ts'
 import { TIPI, cartelleAltri, creaAltri, elencoOpere, type Altri, type Scelta, type Tipo } from './altri.ts'
@@ -111,7 +112,7 @@ export function creaApp(db: DB, o: { dist: string; hostAmmessi: string[]; radici
   app.get('/api/lista', async () => {
     const cartelle = cartelleAltri(db)
     return {
-      visioni: conTracce(db, conProblemi(db, conRipresa(db, conFile(db, conUscite(db, leggiLista(db)))))).map((v) => ({ ...v, cartelle: cartelle.get(v.anime_id) ?? [] })),
+      visioni: conTracce(db, conSpeciali(db, conProblemi(db, conRipresa(db, conFile(db, conUscite(db, leggiLista(db))))))).map((v) => ({ ...v, cartelle: cartelle.get(v.anime_id) ?? [] })),
       amici: db.prepare('SELECT id, nome FROM amico ORDER BY nome COLLATE NOCASE').all(),
       automatico: riproduzione.ultimo(),
       spostato: archiviazione.ultimo(),
@@ -191,10 +192,14 @@ export function creaApp(db: DB, o: { dist: string; hostAmmessi: string[]; radici
     return { ok: true }
   })
 
-  app.post<Id & { Body: { delta: 1 | -1 } }>('/api/visioni/:id/avanza', {
-    schema: { params, body: { type: 'object', required: ['delta'], properties: { delta: { type: 'integer', enum: [1, -1] } } } },
+  // `episodio`: si segna proprio l'episodio, anche se prima ci sarebbe uno speciale.
+  app.post<Id & { Body: { delta: 1 | -1; episodio?: boolean } }>('/api/visioni/:id/avanza', {
+    schema: { params, body: { type: 'object', required: ['delta'], properties: { delta: { type: 'integer', enum: [1, -1] }, episodio: { type: 'boolean' } } } },
+  }, async (r) => ({ ok: true, ...passo(db, r.params.id, r.body.delta, r.body.episodio) }))
+  app.post<Id & { Body: { speciale: number; visto: boolean } }>('/api/visioni/:id/speciale', {
+    schema: { params, body: { type: 'object', required: ['speciale', 'visto'], additionalProperties: false, properties: { speciale: { type: 'integer', minimum: 1 }, visto: { type: 'boolean' } } } },
   }, async (r) => {
-    avanza(db, r.params.id, r.body.delta)
+    segnaSpeciale(db, r.params.id, r.body.speciale, r.body.visto)
     return { ok: true }
   })
 
@@ -242,19 +247,22 @@ export function creaApp(db: DB, o: { dist: string; hostAmmessi: string[]; radici
   }, async (r) => ({ aggiornate: impostaAnno(db, r.body.visioni, r.body.anno) }))
 
   // Posizione del video guardato nell'app; `visto` quando l'episodio è stato segnato.
-  app.post<Id & { Body: { episodio: number; secondi: number; durata: number } }>('/api/visioni/:id/video', {
+  app.post<Id & { Body: { episodio?: number; speciale?: number; secondi: number; durata: number } }>('/api/visioni/:id/video', {
     bodyLimit: 4096,
     schema: {
       params,
       body: {
-        type: 'object', required: ['episodio', 'secondi', 'durata'],
-        properties: { episodio: { type: 'integer', minimum: 1 }, secondi: { type: 'number', minimum: 0, maximum: 1e6 }, durata: { type: 'number', minimum: 1, maximum: 1e6 } },
+        type: 'object', required: ['secondi', 'durata'], oneOf: [{ required: ['episodio'] }, { required: ['speciale'] }],
+        properties: { episodio: { type: 'integer', minimum: 1 }, speciale: { type: 'integer', minimum: 1 }, secondi: { type: 'number', minimum: 0, maximum: 1e6 }, durata: { type: 'number', minimum: 1, maximum: 1e6 } },
       },
     },
   }, async (r) => {
-    riproduzione.registra({ visione: r.params.id, ...r.body })
+    const { speciale, secondi, durata } = r.body
+    const episodio = numeroDi(r.body)!
+    riproduzione.registra({ visione: r.params.id, episodio, secondi, durata })
+    if (speciale) return { visto: riproduzione.specialeVisto(r.params.id, speciale)?.visto ?? false }
     const v = db.prepare('SELECT episodio FROM visione WHERE id = ?').get(r.params.id) as { episodio: number } | undefined
-    return { visto: v !== undefined && v.episodio >= r.body.episodio }
+    return { visto: v !== undefined && v.episodio >= episodio }
   })
 
   app.delete<Id>('/api/visioni/:id', { schema: { params } }, async (r) => {
@@ -429,10 +437,10 @@ export function creaApp(db: DB, o: { dist: string; hostAmmessi: string[]; radici
     },
   }, async (r) => ({ episodio: collegaFile(db, r.params.id, r.body) }))
 
-  app.post<Id & { Body: { come: 'video' | 'cartella'; visione?: number; episodio?: number } }>('/api/file/:id/apri', {
-    schema: { params, body: { type: 'object', required: ['come'], properties: { come: { type: 'string', enum: ['video', 'cartella'] }, visione: { type: 'integer' }, episodio: { type: 'integer', minimum: 1 } } } },
+  app.post<Id & { Body: { come: 'video' | 'cartella'; visione?: number; episodio?: number; speciale?: number } }>('/api/file/:id/apri', {
+    schema: { params, body: { type: 'object', required: ['come'], properties: { come: { type: 'string', enum: ['video', 'cartella'] }, visione: { type: 'integer' }, episodio: { type: 'integer', minimum: 1 }, speciale: { type: 'integer', minimum: 1 } } } },
   }, async (r) => {
-    const { come, visione, episodio } = r.body
+    const { come, visione } = r.body, episodio = numeroDi(r.body)
     const segui = visione && episodio ? { visione, episodio, inizio: riproduzione.inizio(visione, episodio) } : undefined
     return { ok: true, seguito: await apriFile(db, disco, r.params.id, come, segui) }
   })

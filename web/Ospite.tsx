@@ -20,7 +20,9 @@ export interface Mia extends Posizione {
   ripresa: { secondi: number; durata: number } | null
   /** Il prossimo episodio, se è sul NAS. */
   /** `avviso`: si apre, ma forse senza audio o non su tutti i dispositivi. */
-  prossimo: { episodio: number; fino: number; web: boolean; avviso?: 'muto' | 'forse' | null } | null
+  prossimo: { episodio: number; fino: number; web: boolean; avviso?: 'muto' | 'forse' | null; speciale?: Speciale } | null
+  /** Speciali iniziati o visti. */
+  speciali?: { id: number; visto: boolean; secondi: number; durata: number }[]
 }
 export interface Titolo extends Dati { id: number; tipo: NonNullable<Dati['tipo']>; romaji: string | null; inglese: string | null; generi: string[]; web: boolean; lingue?: Lingua[] }
 export interface Voce extends Titolo { disponibile: boolean; mia: Mia }
@@ -36,13 +38,18 @@ const PAGINE = [
 ] as const
 /** `vedi`: l'elenco in cui è finito il titolo. */
 interface Avviso { testo: string; errore?: boolean; vedi?: Stato; annulla?: () => void }
-interface Aperto { titolo: Titolo; episodio: number; fino: number; prima: Posizione }
+/** Uno speciale non ha un numero: si apre e si segna con il suo id. `nome` manca se il file non ha un titolo. */
+export interface Speciale { id: number; nome: string | null }
+const loSpeciale = (s: Speciale) => (s.nome ? `lo speciale ${s.nome}` : 'lo speciale')
+/** Da mettere dopo un verbo: "Guarda lo speciale Il ponte". */
+const nomeSeguente = (t: Titolo, mia: Mia) => (mia.prossimo?.speciale ? loSpeciale(mia.prossimo.speciale) : nomeEpisodi(t, Math.min(mia.episodio + 1, t.episodi ?? Infinity)))
+interface Aperto { titolo: Titolo; episodio: number; fino: number; speciale?: Speciale; prima: Posizione }
 const NUOVA: Posizione = { stato: 'da_guardare', episodio: 0, iniziata_il: null, finita_il: null, vista_il: null }
 const posizione = ({ stato, episodio, iniziata_il, finita_il, vista_il }: Posizione): Posizione => ({ stato, episodio, iniziata_il, finita_il, vista_il })
 
 export interface Azioni {
   apri: (id: number) => void
-  guarda: (t: Titolo, episodio: number, fino: number) => void
+  guarda: (t: Titolo, episodio: number, fino: number, speciale?: Speciale) => void
   aggiungi: (t: Titolo) => void
   /** Chiede conferma, poi toglie dalla lista. */
   togli: (t: Titolo) => void
@@ -126,17 +133,18 @@ export function AppOspite({ anteprima }: { anteprima: boolean }) {
   }
   const premuto = useRef<HTMLElement | null>(null)
   const inArrivo = useRef(new Set<number>())
-  const rimetti = (id: number, p: Posizione) => () => void prova(async () => {
+  const rimetti = (id: number, p: Posizione, speciale?: Speciale) => () => void prova(async () => {
+    if (speciale) await chiama('POST', `/ospite/lista/${id}/speciale`, { speciale: speciale.id, visto: false })
     await chiama('PUT', `/ospite/lista/${id}/posizione`, posizione(p))
     await ricarica()
     setAvviso(null)
   })
   const azioni: Azioni = {
     apri: (id) => { const d = { ...dove, titolo: id }; history.pushState({ scheda: true }, '', scriviDove(d)); setAvviso(null); setDove(d) },
-    guarda: (titolo, episodio, fino) => void prova(async () => {
+    guarda: (titolo, episodio, fino, speciale) => void prova(async () => {
       if (!history.state?.lettore) history.pushState({ ...history.state, lettore: true }, '')
       setAvviso(null)
-      setVideo({ titolo, episodio, fino, prima: mie.get(titolo.id) ?? insieme.get(titolo.id)?.mia ?? NUOVA })
+      setVideo({ titolo, episodio, fino, speciale, prima: mie.get(titolo.id) ?? insieme.get(titolo.id)?.mia ?? NUOVA })
     }),
     aggiungi: (t) => void prova(async () => {
       // Un doppio clic vale uno.
@@ -156,6 +164,12 @@ export function AppOspite({ anteprima }: { anteprima: boolean }) {
     }),
     togli: (t) => { setAvviso(null); premuto.current = document.activeElement as HTMLElement; setDaTogliere((p) => ({ t, volta: (p?.volta ?? 0) + 1 })) },
     avanza: (v) => void prova(async () => {
+      const speciale = v.mia.prossimo?.speciale
+      if (speciale) {
+        await chiama('POST', `/ospite/lista/${v.id}/speciale`, { speciale: speciale.id, visto: true })
+        await ricarica()
+        return setAvviso({ testo: `${v.titolo}: visto ${loSpeciale(speciale)}`, annulla: rimetti(v.id, v.mia, speciale) })
+      }
       const n = v.mia.episodio + 1
       // Già all'ultimo episodio, ma non ancora segnata come completata.
       const ultimo = v.episodi !== null && n > v.episodi
@@ -202,8 +216,8 @@ export function AppOspite({ anteprima }: { anteprima: boolean }) {
   const visto = (v: Aperto) => async (segnato: boolean) => {
     await ricarica().catch(() => {})
     if (segnato) setAvviso({
-      testo: unico(v.titolo) ? `${v.titolo.titolo}: segnato visto` : v.fino > v.episodio ? `Episodi ${sigla(v.titolo, v.episodio)}-${sigla(v.titolo, v.fino)} segnati visti` : `Episodio ${sigla(v.titolo, v.episodio)} segnato visto`,
-      annulla: rimetti(v.titolo.id, v.prima),
+      testo: v.speciale ? `Segnato visto ${loSpeciale(v.speciale)}` : unico(v.titolo) ? `${v.titolo.titolo}: segnato visto` : v.fino > v.episodio ? `Episodi ${sigla(v.titolo, v.episodio)}-${sigla(v.titolo, v.fino)} segnati visti` : `Episodio ${sigla(v.titolo, v.episodio)} segnato visto`,
+      annulla: rimetti(v.titolo.id, v.prima, v.speciale),
     })
   }
 
@@ -219,17 +233,17 @@ export function AppOspite({ anteprima }: { anteprima: boolean }) {
   )
   const voci = PAGINE.map((p) => <a key={p.id} href={ricordate.current.get(p.id) ?? `#/${p.id}`} aria-current={dove.pagina === p.id ? 'page' : undefined}><Icona nome={p.icona} />{p.nome}</a>)
   // Gli episodi del titolo aperto: servono a proporre quello dopo, anche quando se ne riguarda uno.
-  const [suoi, setSuoi] = useState<{ titolo: number; usciti: number | null; file: { episodio: number; fino: number; web: boolean }[] | 'ignoto' } | null>(null)
+  const [suoi, setSuoi] = useState<{ titolo: number; usciti: number | null; file: { episodio: number; fino: number; web: boolean }[] | 'ignoto'; speciali?: { id: number; dopo: number; stagione: number | null; titolo: string | null; web: boolean }[] } | null>(null)
   const titoloAperto = video?.titolo.id
   useEffect(() => {
     if (titoloAperto === undefined) return
     let vale = true
-    chiama<{ usciti?: number | null; presenti: { numero: number; fino: number; web: boolean }[] }>('GET', `/ospite/titoli/${titoloAperto}`)
-      .then((d) => { if (vale) setSuoi({ titolo: titoloAperto, usciti: d.usciti ?? null, file: d.presenti.map(({ numero, fino, web }) => ({ episodio: numero, fino, web })) }) }, () => { if (vale) setSuoi({ titolo: titoloAperto, usciti: null, file: 'ignoto' }) })
+    chiama<{ usciti?: number | null; speciali?: { id: number; dopo: number; stagione: number | null; titolo: string | null; web: boolean }[]; presenti: { numero: number; fino: number; web: boolean }[] }>('GET', `/ospite/titoli/${titoloAperto}`)
+      .then((d) => { if (vale) setSuoi({ titolo: titoloAperto, usciti: d.usciti ?? null, speciali: d.speciali, file: d.presenti.map(({ numero, fino, web }) => ({ episodio: numero, fino, web })) }) }, () => { if (vale) setSuoi({ titolo: titoloAperto, usciti: null, file: 'ignoto' }) })
     return () => { vale = false }
   }, [titoloAperto, video?.episodio])
   const letti = suoi && suoi.titolo === titoloAperto ? suoi : null
-  const segue = video && !unico(video.titolo) && video.titolo.episodi !== 1 ? successivo(letti?.file ?? 'cerco', video, { episodi: video.titolo.episodi, usciti: letti?.usciti ?? null }) : null
+  const segue = video && !unico(video.titolo) && video.titolo.episodi !== 1 ? successivo(letti?.file ?? 'cerco', { ...video, speciale: video.speciale?.id }, { speciali: letti?.speciali, episodi: video.titolo.episodi, usciti: letti?.usciti ?? null }) : null
 
   return (
     <div className="ospite">
@@ -256,11 +270,11 @@ export function AppOspite({ anteprima }: { anteprima: boolean }) {
           noteSalvate={(note) => setDati((d) => d && { ...d, lista: d.lista.map((v) => (v.id === dove.titolo ? { ...v, mia: { ...v.mia, note } } : v)) })} />
       )}
       {daTogliere && mie.has(daTogliere.t.id) && <Togliere key={daTogliere.volta} t={daTogliere.t} mia={mie.get(daTogliere.t.id)!} insieme={insieme.has(daTogliere.t.id)} togli={() => togli(daTogliere.t)} chiudi={() => setDaTogliere(null)} />}
-      {video && <Lettore anime={video.titolo} aperto={{ file: video.titolo.id, episodio: video.episodio, fino: video.fino, inizio: 0 }}
-        collega={() => chiama('POST', `/ospite/titoli/${video.titolo.id}/apri`, { episodio: video.episodio })} preferenze={`/ospite/titoli/${video.titolo.id}/preferenze`} salvataggio={`/ospite/titoli/${video.titolo.id}/video`} conta={false}
+      {video && <Lettore anime={video.titolo} aperto={{ file: video.speciale?.id ?? video.titolo.id, episodio: video.episodio, fino: video.fino, inizio: 0, speciale: video.speciale && { id: video.speciale.id, nome: video.speciale.nome ?? 'senza titolo' } }}
+        collega={() => chiama('POST', `/ospite/titoli/${video.titolo.id}/apri`, video.speciale ? { speciale: video.speciale.id } : { episodio: video.episodio })} preferenze={`/ospite/titoli/${video.titolo.id}/preferenze`} salvataggio={`/ospite/titoli/${video.titolo.id}/video`} conta={false}
         chiuso={(url) => void fetch('/api/ospite/video/chiuso', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) }).catch(() => {})}
-        visto={visto(video)} chiudi={chiudiVideo} passaAVlc={null} avanti={segue && { episodio: segue.episodio, perche: segue.perche, apri: () => { if (segue.file) azioni.guarda(video.titolo, segue.episodio, segue.file.fino) } }}
-        nota={video.prima.stato !== 'completato' && video.episodio > video.prima.episodio + 1 ? `Sei all'episodio ${sigla(video.titolo, video.prima.episodio + 1)}: guardando questo l'avanzamento non cambia.` : undefined} messaggio={messaggio} />}
+        visto={visto(video)} chiudi={chiudiVideo} passaAVlc={null} avanti={segue && { episodio: segue.episodio, speciale: segue.speciale && (segue.speciale.titolo ?? 'senza titolo'), perche: segue.perche, apri: () => { if (segue.speciale) azioni.guarda(video.titolo, segue.episodio, segue.episodio, { id: segue.speciale.id, nome: segue.speciale.titolo }); else if (segue.file) azioni.guarda(video.titolo, segue.episodio, segue.file.fino) } }}
+        nota={!video.speciale && video.prima.stato !== 'completato' && video.episodio > video.prima.episodio + 1 ? `Sei all'episodio ${sigla(video.titolo, video.prima.episodio + 1)}: guardando questo l'avanzamento non cambia.` : undefined} messaggio={messaggio} />}
       {dove.titolo === null && !video && messaggio}
     </div>
   )
@@ -277,8 +291,8 @@ export function Guarda({ t, mia, disponibile, prossimo, primo, azioni, corto }: 
   const n = (mia?.episodio ?? 0) + 1
   if (!prossimo) return no(`${unico(t) ? 'Il video' : `L'episodio ${sigla(t, n)}`} non è sul NAS.`)
   if (!prossimo.web) return no(`${unico(t) ? 'Il video' : `L'episodio ${sigla(t, n)}`} è in un formato che i browser non leggono.`)
-  const quale = nomeEpisodi(t, prossimo.episodio, prossimo.fino)
-  const vai = () => azioni.guarda(t, prossimo.episodio, prossimo.fino)
+  const quale = prossimo.speciale ? loSpeciale(prossimo.speciale) : nomeEpisodi(t, prossimo.episodio, prossimo.fino)
+  const vai = () => azioni.guarda(t, prossimo.episodio, prossimo.fino, prossimo.speciale)
   return corto ? <button className="guarda" aria-label={`Guarda ${quale} di ${t.titolo}`} onClick={vai}><Icona nome="play" piena /></button>
     : <><button className="primario" onClick={vai}><Icona nome="play" piena />{mia?.ripresa ? 'Riprendi' : 'Guarda'} {quale}</button>{prossimo.avviso && <AvvisoVideo tipo={prossimo.avviso} />}</>
 }
@@ -322,7 +336,7 @@ function Home({ nome, catalogo, lista, insieme, mie, azioni }: { nome: string; c
             <div className="titoli">
               <p className="tenue">{v.mia.ripresa ? 'Riprendi da dove eri' : 'Continua'}</p>
               <h1>{v.titolo}</h1>
-              <p>{unico(v) ? nomeTipo(v.tipo) : `Episodio ${sigla(v, v.mia.episodio + 1)}${v.episodi && !v.stagioni ? ` di ${v.episodi}` : ''}`}{v.mia.ripresa && `, da ${orologio(v.mia.ripresa.secondi)}`}</p>
+              <p>{unico(v) ? nomeTipo(v.tipo) : v.mia.prossimo?.speciale ? `Speciale${v.mia.prossimo.speciale.nome ? `: ${v.mia.prossimo.speciale.nome}` : ''}` : `Episodio ${sigla(v, v.mia.episodio + 1)}${v.episodi && !v.stagioni ? ` di ${v.episodi}` : ''}`}{v.mia.ripresa && `, da ${orologio(v.mia.ripresa.secondi)}`}</p>
               <Barra t={v} mia={v.mia} />
             </div>
             <div className="azioni"><Guarda t={v} mia={v.mia} disponibile prossimo={v.mia.prossimo} azioni={azioni} /><button onClick={() => azioni.apri(v.id)}>Scheda</button></div>
@@ -480,7 +494,7 @@ function Riga({ v, insieme, azioni, togliere }: { v: Voce; insieme?: boolean; az
       </span>
       <span className="rapide">
         <Guarda t={v} mia={mia} disponibile={v.disponibile} prossimo={mia.prossimo} azioni={azioni} corto />
-        {mia.stato !== 'completato' && <button className="piu" onClick={() => azioni.avanza(v)} aria-label={`Segna visto ${nomeEpisodi(v, Math.min(mia.episodio + 1, v.episodi ?? Infinity))} di ${v.titolo}`}>+1</button>}
+        {mia.stato !== 'completato' && <button className="piu" onClick={() => azioni.avanza(v)} aria-label={`Segna visto ${nomeSeguente(v, mia)} di ${v.titolo}`}>+1</button>}
         {togliere && <button className="togli" onClick={() => azioni.togli(v)} aria-label={`Togli ${v.titolo} dalla lista`} title="Togli dalla lista"><Icona nome="elimina" /></button>}
       </span>
     </li>
