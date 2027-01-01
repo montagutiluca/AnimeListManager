@@ -431,17 +431,18 @@ body:has(.selezione) .avviso { bottom: 96px; }
 @media (max-width: 600px) { .spostamenti li { flex-wrap: wrap; } .spostamenti li > .azioni { flex: 1 0 100%; } }
 /* Video a tutta finestra, sempre su fondo scuro. */
 dialog.lettore { color-scheme: dark; width: 100%; height: 100dvh; max-width: none; max-height: none; margin: 0; border: 0; border-radius: 0; background: #0b211b; color: var(--testo); overflow: auto; }
-dialog.lettore[open] { display: grid; align-content: start; gap: 12px; padding-bottom: 84px; }
+dialog.lettore[open] { display: flex; flex-direction: column; gap: 12px; padding-bottom: 84px; }
+/* Solo il riquadro del video si adatta: prende lo spazio lasciato da testata, pulsanti e testi. */
+.lettore > * { flex: none; }
 .lettore > :not(.schermo, .avviso) { margin-inline: 16px; }
 .lettore .testata { display: flex; align-items: start; justify-content: space-between; gap: 12px; margin-top: 12px; }
 .lettore h2 small { display: block; font-weight: 400; }
-.schermo { position: relative; background: #000; overflow: hidden; }
+.lettore > .schermo { flex: 0 1 auto; }
+.schermo { position: relative; width: 100%; aspect-ratio: 16 / 9; min-height: min(56.25vw, 50dvh); background: #000; overflow: hidden; }
 .schermo:focus { outline: none; }
-.schermo video { display: block; width: 100%; max-height: calc(100dvh - 170px); aspect-ratio: 16 / 9; }
+.schermo video { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
 /* Sopra i messaggi della pagina, che coprirebbero i comandi: si leggono uscendo, come con lo schermo intero vero. */
-.schermo.intero { position: fixed; inset: 0; z-index: 30; width: 100%; height: 100%; }
-.schermo.intero video { height: 100%; max-height: none; aspect-ratio: auto; }
-.schermo:not(:has(video)) { width: 100%; max-height: calc(100dvh - 170px); aspect-ratio: 16 / 9; }
+.schermo.intero { position: fixed; inset: 0; z-index: 30; width: 100%; height: 100%; aspect-ratio: auto; }
 .schermo .carico { position: absolute; inset: 0; margin: auto; width: fit-content; height: fit-content; padding: 8px 14px; border-radius: 8px; background: rgb(0 0 0 / .7); pointer-events: none; }
 .schermo .comandi { transition: opacity .2s; }
 .schermo.nascosti { cursor: none; }
@@ -514,7 +515,7 @@ dialog.lettore[open] { display: grid; align-content: start; gap: 12px; padding-b
 @media (orientation: landscape) and (max-height: 500px) { .menu-video { position: fixed; z-index: 2; inset: 0 0 0 auto; width: 340px; max-height: none; border-radius: 0; } }
 .lettore .pulsante { min-height: 44px; text-decoration: none; color: var(--testo); }
 .lettore .pulsante.primario { color: var(--su-primario); }
-@media (orientation: landscape) and (max-height: 500px) { .schermo video { max-height: 100dvh; } }
+@media (orientation: landscape) and (max-height: 500px) { .schermo { min-height: min(56.25vw, 100dvh); max-height: 100dvh; } }
 /* Statistiche: un colore solo, i valori scritti accanto. */
 .periodi { flex-wrap: wrap; }
 :root { --barra: light-dark(#1f7443, #3fae6b); }
